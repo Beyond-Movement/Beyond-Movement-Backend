@@ -7,8 +7,9 @@ namespace BeyondMovement.Infrastructure.Email;
 /// Development stub: prints the message instead of sending it, so invitation codes and reset
 /// links can be read from the API console with no email account configured.
 /// <para>
-/// Selected automatically whenever Postmark is not configured. It prints the plain-text body
-/// rather than the HTML, because a wall of markup in a terminal helps nobody.
+/// Selected only in Development when neither Postmark nor SMTP is configured; any other
+/// environment refuses to start instead. It prints the plain-text body rather than the HTML,
+/// because a wall of markup in a terminal helps nobody.
 /// </para>
 /// </summary>
 public sealed class ConsoleEmailSender(ILogger<ConsoleEmailSender> logger) : IEmailSender

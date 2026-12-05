@@ -1,5 +1,7 @@
+﻿using BeyondMovement.Api.Attendance;
 using BeyondMovement.Api.Authentication;
 using BeyondMovement.Api.Endpoints;
+using BeyondMovement.Api.Scheduling;
 using BeyondMovement.Api;
 using BeyondMovement.Api.Athletes;
 using BeyondMovement.Api.Packages;
@@ -9,6 +11,7 @@ using BeyondMovement.Modules.Packages.Persistence;
 using BeyondMovement.Api.Middleware;
 using BeyondMovement.Modules.Identity.Features.AccountStatus;
 using BeyondMovement.Api.OpenApi;
+using BeyondMovement.Api.Operations;
 using BeyondMovement.Modules.Athletes.Persistence;
 using BeyondMovement.Modules.Identity.Features.Invitations;
 using BeyondMovement.Modules.Identity.Features.Register;
@@ -17,6 +20,8 @@ using BeyondMovement.Infrastructure;
 using BeyondMovement.Infrastructure.Auditing;
 using BeyondMovement.Infrastructure.Email;
 using BeyondMovement.Infrastructure.Google;
+using BeyondMovement.Infrastructure.Calendly;
+using BeyondMovement.Infrastructure.Storage;
 using BeyondMovement.Modules.Identity.Domain;
 using BeyondMovement.Modules.Identity.Features.ChangePassword;
 using BeyondMovement.Modules.Identity.Features.CurrentUser;
@@ -24,10 +29,20 @@ using BeyondMovement.Modules.Identity.Features.ForgotPassword;
 using BeyondMovement.Modules.Identity.Features.GoogleSignIn;
 using BeyondMovement.Modules.Identity.Features.Login;
 using BeyondMovement.Modules.Identity.Features.Logout;
+using BeyondMovement.Modules.Identity.Features.Profile;
+using BeyondMovement.Modules.Identity.Features.TimeZone;
+using BeyondMovement.Api.Dashboard;
+using BeyondMovement.Api.Finance;
+using BeyondMovement.Modules.Finance.Features;
+using BeyondMovement.Modules.Finance.Payments;
+using BeyondMovement.Modules.Finance.Persistence;
 using BeyondMovement.Modules.Identity.Features.Refresh;
 using BeyondMovement.Modules.Identity.Features.ResetPassword;
 using BeyondMovement.Modules.Identity.Persistence;
 using BeyondMovement.Modules.Identity.Services;
+using BeyondMovement.Modules.Scheduling.Calendly;
+using BeyondMovement.Modules.Scheduling.Features;
+using BeyondMovement.Modules.Scheduling.Persistence;
 using BeyondMovement.SharedKernel;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -39,6 +54,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 using Serilog;
+using Hangfire;
+using Hangfire.PostgreSql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -53,6 +70,10 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 
 // Modules depend on their own DbContext abstraction, never on AppDbContext directly.
+// Behind API Gateway every request arrives from its VPC link; this recovers the caller's
+// address from X-Forwarded-For for the trusted networks only (ForwardedHeaders:KnownNetworks).
+builder.Services.AddClientAddress();
+
 builder.Services.AddScoped<IIdentityDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
 builder.Services.AddSingleton<IClock, SystemClock>();
@@ -84,14 +105,23 @@ builder.Services.AddSingleton<ITokenService, TokenService>();
 builder.Services.AddSingleton<IGoogleTokenValidator, GoogleTokenValidator>();
 
 // --- email ---------------------------------------------------------------
-builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+// Outside Development a real transport is required. The console fallback writes invitation codes
+// and reset links into the logs, which in a deployment means CloudWatch, not a developer's terminal.
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .Validate<IHostEnvironment>((o, env) => env.IsDevelopment() || o.PostmarkConfigured || o.SmtpConfigured,
+        "No email transport is configured. Outside Development set Email__FromAddress plus either " +
+        "Email__Smtp__Host (with Port, UseSsl, Username, Password - e.g. Amazon SES) or " +
+        "Email__Postmark__ServerToken. Without one, invitation codes and reset links would be " +
+        "written to the logs instead of sent.")
+    .ValidateOnStart();
 builder.Services.Configure<EmailBrandingOptions>(
     builder.Configuration.GetSection(EmailBrandingOptions.SectionName));
 
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new();
 
-// Postmark first, then a local SMTP catcher, then the console. Each step down is a step
-// further from a real inbox, and the app says at startup which one it landed on.
+// Postmark first, then SMTP (Amazon SES in production, a mail catcher locally), then the console,
+// which only Development may reach (validated above). The app says at startup which one it chose.
 if (emailOptions.PostmarkConfigured)
 {
     // Typed client: pooled connections and a sane timeout, rather than a new socket per email.
@@ -116,8 +146,9 @@ else if (emailOptions.SmtpConfigured)
 }
 else
 {
-    // A fresh clone has no email account, so fall back rather than fail. Codes are then read
-    // from the API console - the README says so, and this warning repeats it at run time.
+    // A fresh clone has no email account, so Development falls back rather than fails. Codes are
+    // then read from the API console - the README says so, and this warning repeats it at run
+    // time. Any other environment refuses to start before this sender is ever used.
     builder.Services.AddScoped<IEmailSender, ConsoleEmailSender>();
 
     Console.WriteLine(
@@ -134,6 +165,8 @@ builder.Services.AddScoped<ForgotPasswordHandler>();
 builder.Services.AddScoped<ResetPasswordHandler>();
 builder.Services.AddScoped<ChangePasswordHandler>();
 builder.Services.AddScoped<CurrentUserHandler>();
+builder.Services.AddScoped<UpdateTimeZoneHandler>();
+builder.Services.AddScoped<AdminProfileHandler>();
 builder.Services.AddScoped<CreateInvitationHandler>();
 builder.Services.AddScoped<ValidateInvitationHandler>();
 builder.Services.AddScoped<ManageInvitationsHandler>();
@@ -144,6 +177,7 @@ builder.Services.AddSingleton<IRegistrationTokenService, RegistrationTokenServic
 builder.Services.AddScoped<IAthletesDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 builder.Services.AddScoped<CreateProfileHandler>();
 builder.Services.AddScoped<CompleteProfileHandler>();
+builder.Services.AddScoped<SportCatalogueHandler>();
 builder.Services.AddScoped<SetAccountStatusHandler>();
 builder.Services.AddScoped<AthleteDirectory>();
 
@@ -155,11 +189,122 @@ builder.Services.AddScoped<SetLoyaltyHandler>();
 
 // Spans Packages and Athletes, so it lives in the composition root and reads only.
 builder.Services.AddScoped<CatalogueReader>();
+builder.Services.AddScoped<PackagePurchaseService>();
+
+// The feature lines a purchased package was sold with. Spans Packages and Finance, which
+// may not reference each other, so the join lives here and reads only.
+builder.Services.AddScoped<PurchasedPackageFeatureReader>();
+
+// What a purchased package was spent on. Spans Packages, Scheduling and Athletes, so it lives
+// here for the same reason CatalogueReader does, and reads only.
+builder.Services.AddScoped<PackageSessionHistoryReader>();
+
+// Purchase and payment - Phase 8. Writes to Finance and Packages at once, so it lives in the
+// Api project for the same reason attendance does.
+builder.Services.Configure<InstaPayOptions>(
+    builder.Configuration.GetSection(InstaPayOptions.SectionName));
+builder.Services.AddScoped<IFinanceDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+builder.Services.AddScoped<PurchaseReader>();
+builder.Services.AddScoped<PurchaseCheckoutService>();
+
+// Expenses need nothing from another module - no athlete, no package, no relationship to
+// declare - so unlike the two above, the handler lives inside Finance itself.
+builder.Services.AddScoped<ExpenseHandler>();
+
+// Money in and money out together. Spans Finance and Identity (the Admin's time zone), so
+// it lives here like AdminDashboardReader, and reads only.
+builder.Services.AddScoped<FinanceSummaryReader>();
+
+// Admin Home - Phase 9. Reads across Scheduling, Athletes and Identity, so it is a read model
+// in the composition root like AthleteDirectory and CatalogueReader.
+builder.Services.AddScoped<AdminDashboardReader>();
+
+// Attendance - Phase 6. Writes to Scheduling and Packages at once, so it lives in the Api
+// project rather than in either module (CLAUDE.md section 4).
+builder.Services.Configure<FeatureOptions>(builder.Configuration.GetSection(FeatureOptions.SectionName));
+builder.Services.AddScoped<AttendanceService>();
+
+// --- scheduling / Calendly ----------------------------------------------
+builder.Services.AddOptions<CalendlyOptions>()
+    .Bind(builder.Configuration.GetSection(CalendlyOptions.SectionName));
+builder.Services.AddScoped<ISchedulingDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+builder.Services.AddScoped<SchedulingService>();
+builder.Services.AddScoped<ObservationRequestService>();
+builder.Services.AddScoped<ObservationRequestReader>();
+builder.Services.AddScoped<ObservationEligibility>();
+builder.Services.AddScoped<SessionNoteHistoryReader>();
+
+// --- session note images / object storage ------------------------------
+// Private S3. The bucket and region are supplied by each deployment (Storage__S3__BucketName,
+// Storage__S3__Region) and ship empty, like Payments__InstaPay__*. Credentials are NEVER
+// configured - the AWS SDK's default chain supplies the ECS task role in production. Nothing
+// here contacts AWS at startup: with no bucket, or no credentials, the API still boots and only
+// the attachment endpoints answer 503 STORAGE_UNAVAILABLE. A half-configured bucket (a name but
+// no region) is a deployment mistake, and fails at startup rather than on the first upload.
+builder.Services.AddOptions<StorageOptions>()
+    .Bind(builder.Configuration.GetSection(StorageOptions.SectionName))
+    .Validate(o => o.UploadUrlMinutes is >= 1 and <= 60, "Storage:UploadUrlMinutes must be 1-60.")
+    .Validate(o => o.DownloadUrlMinutes is >= 1 and <= 60, "Storage:DownloadUrlMinutes must be 1-60.")
+    .Validate(o => o.MaxImageBytes > 0, "Storage:MaxImageBytes must be positive.")
+    .Validate(o => o.MaxAttachmentsPerNote > 0, "Storage:MaxAttachmentsPerNote must be positive.")
+    .Validate(o => !o.IsConfigured
+                   || !string.IsNullOrWhiteSpace(o.S3.Region)
+                   || !string.IsNullOrWhiteSpace(o.S3.ServiceUrl),
+        "Storage:S3:Region must be set when Storage:S3:BucketName is (Storage__S3__Region).")
+    .Validate(o => string.IsNullOrWhiteSpace(o.S3.ServiceUrl)
+                   || (Uri.TryCreate(o.S3.ServiceUrl, UriKind.Absolute, out var u)
+                       && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)),
+        "Storage:S3:ServiceUrl must be an absolute http(s) URL, or empty for AWS.")
+    .ValidateOnStart();
+
+// Say at startup which storage this process will use, as the email transport does. Read here
+// for the message only; the running code resolves the options per request.
+var storageOptions = builder.Configuration.GetSection(StorageOptions.SectionName).Get<StorageOptions>() ?? new();
+Console.WriteLine(storageOptions.IsConfigured
+    ? $"Storage: session note images in S3 bucket {storageOptions.S3.BucketName} " +
+      $"({(string.IsNullOrWhiteSpace(storageOptions.S3.ServiceUrl) ? storageOptions.S3.Region : storageOptions.S3.ServiceUrl)}), " +
+      "credentials from the AWS default chain."
+    : "WARNING  No object storage configured (Storage__S3__BucketName). Session note image " +
+      "endpoints will answer 503 STORAGE_UNAVAILABLE; everything else works.");
+builder.Services.AddSingleton<IObjectStorage, S3ObjectStorage>();
+builder.Services.AddScoped<SessionNoteAttachmentService>();
+builder.Services.AddScoped<SessionNoteAttachmentCleanupJob>();
+builder.Services.AddSingleton<ICalendlyWebhookVerifier, CalendlyWebhookVerifier>();
+builder.Services.AddSingleton<ICalendlyWebhookParser, CalendlyWebhookParser>();
+builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>((sp, client) =>
+{
+    var configured = sp.GetRequiredService<IOptions<CalendlyOptions>>().Value;
+    client.BaseAddress = new Uri(configured.BaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+var jobsEnabled = builder.Configuration.GetValue("Jobs:Enabled", true);
+if (jobsEnabled)
+{
+    builder.Services.AddHangfire(configuration => configuration
+        .UseSimpleAssemblyNameTypeSerializer()
+        .UseRecommendedSerializerSettings()
+        .UsePostgreSqlStorage(options => options.UseNpgsqlConnection(
+            builder.Configuration.GetConnectionString("Postgres"))));
+    builder.Services.AddHangfireServer(options => options.Queues = ["default", "calendly"]);
+    builder.Services.AddSingleton<ISchedulingJobScheduler, HangfireSchedulingJobScheduler>();
+}
+else builder.Services.AddSingleton<ISchedulingJobScheduler, DisabledSchedulingJobScheduler>();
+builder.Services.AddScoped<CalendlySynchronizationJobs>();
 
 builder.Services.AddValidatorsFromAssemblyContaining<LoginValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<SavePackageOptionValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<BookSessionValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<CreatePurchaseValidator>();
 
 builder.Services.AddApiRateLimiting();
+
+// The PWA (Flutter Web). Origins come from Cors:AllowedOrigins per environment; native apps
+// send no Origin header and are unaffected.
+builder.Services.AddWebClientCors();
+
+// Native apps keep the refresh token in JSON; the PWA opts into an HttpOnly cookie with
+// X-Token-Transport: cookie from a trusted origin. Same handlers, same tokens, either way.
+builder.Services.AddSingleton<TokenTransport>();
 
 // Singleton: the counter has to outlive the request, or every attempt would be the first one.
 builder.Services.AddSingleton<PasswordResetRateLimiter>();
@@ -191,11 +336,52 @@ builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>();
 
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<StorageExceptionHandler>();
 builder.Services.AddExceptionHandler<JsonExceptionHandler>();
 
 var app = builder.Build();
 
+// One-off deploy commands (`migrate`, `seed-admin`) run from this same image, do their job and
+// exit. They run before anything below can touch the database or start the web server.
+if (OperatorCommands.Find(args) is { } operatorCommand)
+{
+    Environment.ExitCode = await OperatorCommands.RunAsync(operatorCommand, app.Services);
+    return;
+}
+
+var recurringJobs = app.Services.GetService<IRecurringJobManager>();
+if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not null)
+{
+    // Only with a Calendly token. Without one every run would fail, log an error and retry, around
+    // the clock. Hangfire keeps recurring jobs in the database, so an earlier registration is
+    // removed explicitly rather than merely not re-added.
+    if (app.Services.GetRequiredService<IOptions<CalendlyOptions>>().Value.Configured)
+    {
+        recurringJobs.AddOrUpdate<CalendlySynchronizationJobs>(
+            CalendlySynchronizationJobs.ReconciliationJobId,
+            job => job.ReconcileAsync(CancellationToken.None),
+            $"*/{Math.Clamp(builder.Configuration.GetValue("Calendly:ReconciliationMinutes", 15), 5, 60)} * * * *");
+    }
+    else
+    {
+        recurringJobs.RemoveIfExists(CalendlySynchronizationJobs.ReconciliationJobId);
+        app.Logger.LogWarning(
+            "Calendly is not configured (Calendly__ApiToken is empty): booking sync is off and " +
+            "booking endpoints answer CALENDLY_UNAVAILABLE.");
+    }
+
+    // Abandoned uploads and deleted notes' images: objects first, rows second, every 30 minutes.
+    recurringJobs.AddOrUpdate<SessionNoteAttachmentCleanupJob>(
+        SessionNoteAttachmentCleanupJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        "*/30 * * * *");
+}
+
 // --- pipeline ------------------------------------------------------------
+// First, so request logging, the rate limiter and everything after see the caller's real
+// address rather than API Gateway's. See ClientAddress for what is trusted and why.
+app.UseForwardedHeaders();
+
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
 
@@ -208,6 +394,12 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi().AllowAnonymous();
     app.MapScalarApiReference().AllowAnonymous();   // local UI at /scalar/v1
 }
+
+// Before the rate limiter and authentication: a preflight carries no token and must be answered
+// here, never refused with 401 or counted against a limit. After the exception handler, which
+// clears headers when it rewrites a failure - CORS adds its headers as the response starts, so a
+// 500 still reaches the PWA readable rather than as an opaque network error.
+app.UseCors(WebClientCors.PolicyName);
 
 // Serves wwwroot, which holds the brand assets referenced by emails. A mail client fetches
 // the logo over the public internet when the message is opened, so the file needs a real URL —
@@ -229,10 +421,21 @@ app.MapGet("/api/v1/ping", () => Results.Ok(new { message = "pong" })).AllowAnon
 app.MapAuthEndpoints();
 app.MapInvitationEndpoints();
 app.MapRegistrationEndpoints();
+app.MapAthleteProfileEndpoints();
+app.MapSportEndpoints();
 app.MapAthleteEndpoints();
 app.MapPackageOptionEndpoints();
 app.MapPricingEndpoints();
 app.MapPreferenceEndpoints();
+app.MapSchedulingEndpoints();
+app.MapPurchasedPackageEndpoints();
+app.MapPurchaseEndpoints();
+app.MapFinanceEndpoints();
+app.MapAttendanceEndpoints();
+app.MapObservationRequestEndpoints();
+app.MapSessionNoteEndpoints();
+app.MapSessionNoteAttachmentEndpoints();
+app.MapDashboardEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

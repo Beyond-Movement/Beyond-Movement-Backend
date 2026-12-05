@@ -57,6 +57,18 @@ public static class ApiErrorCodes
     public const string AccountPaused = "ACCOUNT_PAUSED";
     public const string InvalidToken = "INVALID_TOKEN";
     public const string InvalidRefreshToken = "INVALID_REFRESH_TOKEN";
+
+    /// <summary>
+    /// The refresh token was spent moments ago by another request carrying the same token - a
+    /// duplicate or a concurrent refresh, not a replay. Nothing was issued and nothing revoked.
+    /// </summary>
+    public const string RefreshSuperseded = "REFRESH_SUPERSEDED";
+
+    /// <summary><c>X-Token-Transport</c> was sent with a value other than <c>cookie</c>.</summary>
+    public const string TokenTransportUnsupported = "TOKEN_TRANSPORT_UNSUPPORTED";
+
+    /// <summary>Cookie transport was requested from a missing or untrusted <c>Origin</c>.</summary>
+    public const string OriginNotAllowed = "ORIGIN_NOT_ALLOWED";
     public const string InvalidResetToken = "INVALID_RESET_TOKEN";
     public const string InvalidGoogleToken = "INVALID_GOOGLE_TOKEN";
     public const string InvitationRequired = "INVITATION_REQUIRED";
@@ -66,6 +78,9 @@ public static class ApiErrorCodes
     public const string InvitationExpired = "INVITATION_EXPIRED";
     public const string InvitationUsed = "INVITATION_USED";
     public const string InvitationRevoked = "INVITATION_REVOKED";
+
+    /// <summary>The invitation was saved but its email could not be sent; sending again is safe.</summary>
+    public const string InvitationEmailFailed = "INVITATION_EMAIL_FAILED";
     public const string RegistrationTokenInvalid = "REGISTRATION_TOKEN_INVALID";
     public const string GoogleEmailMismatch = "GOOGLE_EMAIL_MISMATCH";
     public const string EmailAlreadyRegistered = "EMAIL_ALREADY_REGISTERED";
@@ -73,12 +88,18 @@ public static class ApiErrorCodes
     public const string TooManyRequests = "TOO_MANY_REQUESTS";
     public const string AthleteNotFound = "ATHLETE_NOT_FOUND";
 
+    /// <summary>
+    /// Deliberately the same string the Scheduling module uses for a bad booking zone. One
+    /// meaning, one code — the app should not need two cases for "that is not a time zone".
+    /// </summary>
+    public const string TimeZoneInvalid = "TIME_ZONE_INVALID";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, InvalidToken,
-        InvalidRefreshToken, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
-        InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked,
+        InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
+        InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
-        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound
+        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid
     ];
 }

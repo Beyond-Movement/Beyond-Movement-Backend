@@ -382,7 +382,7 @@ Give the coach a clear snapshot of practice activity and items needing attention
 
 - Cancelled sessions do not count as delivered sessions.
 
-- Observation records longer than one hour consume one session.
+- An observation consumes one session when the Admin chose that when recording it (BR-07).
 
 **Primary screens**
 
@@ -476,6 +476,18 @@ Athlete List, Athlete Profile, Edit Athlete, Pause Confirmation, Delete Confirma
 
 ## 4.5 Packages
 
+> **⚠ This section describes the PURCHASED package only, and is not yet built.**
+>
+> The client split packages in two after this document was written:
+>
+> | | Where it lives |
+> |---|---|
+> | **Package options** — the reusable catalogue the coach sells: name, sessions, default price, ordered features, archive/restore, athlete loyalty discount, per-athlete price overrides | **Built.** Phase 4. Specified in `contract/CHANGELOG.md` → "Phase 4". Nothing about it is described below. |
+> | **Purchased packages** — everything in this section: an athlete buying a package, session balance, history, renewal, BR-03 | **Not built.** Deferred to Phase 4b in the roadmap. |
+>
+> Read this section for the purchase model. Do **not** read it as a description of what the API
+> does today, and do not treat the absence of a catalogue here as meaning one should not exist.
+
 **Purpose**
 
 Track the session balance and package history for each athlete.
@@ -554,7 +566,7 @@ Keep the current Calendly workflow while showing bookings inside the platform.
 
 - No-show deduction remains configurable; Version 1 default is no deduction unless the Admin marks the session attended or explicitly overrides according to business policy.
 
-- Observations longer than one hour consume one session.
+- An observation consumes one session when the Admin chose that when recording it (BR-07).
 
 **Primary screens**
 
@@ -656,11 +668,16 @@ Provide simple financial tracking without building a full payment gateway in Ver
 
 - Admin manually marks a package payment as Paid after receiving it.
 
-- Admin can mark payment as Unpaid, Partially Paid, or Paid.
+- Admin can move a purchase from **Pending** to **Paid**. **(C-01, resolved by the client: two
+  statuses only. `Unpaid` and `Partially Paid` do not exist — partial payments were ruled out of
+  scope. There is also no cancel action and no cancelled status, and a paid purchase cannot
+  return to Pending.)**
 
-- Admin records expenses with amount, date, category, and note.
+- Admin records expenses with amount, date, category, and note. **(Removed from Phase 8 scope by
+  the client; not built.)**
 
-- Dashboard shows paid/unpaid athletes and total expenses.
+- Dashboard shows paid/unpaid athletes and total expenses. **(Deferred with the dashboard phase;
+  expenses are not built.)**
 
 - Payment reminder notifications can be sent to athletes.
 
@@ -682,7 +699,14 @@ Payment Details, InstaPay Redirect / Instructions, Record Payment, Expenses List
 
 - Admin status changes appear immediately in the athlete package view if payment status is shown there.
 
-- Dashboard figures match recorded entries.
+- Dashboard figures match recorded entries. **(Deferred; see above.)**
+
+**As built in Phase 8** — see `contract/CHANGELOG.md` → "Phase 8", which is the authoritative
+record. The athlete selects a package option and gets a **Pending** purchase carrying a
+server-resolved price snapshot; the app never calculates a price. The Admin confirms with a
+single idempotent action that creates the purchased package from that snapshot. One pending
+purchase per athlete, and selecting a different option replaces it — that is how a wrong choice
+is corrected, since there is no cancel.
 
 ## 4.10 Notifications
 
@@ -1021,14 +1045,14 @@ The following entities describe the information the system must store. This is n
 | **BR-04** | A booking never deducts a package session.                                  |
 | **BR-05** | A session is deducted only after the Admin marks it Attended.               |
 | **BR-06** | Cancelled sessions do not consume a session.                                |
-| **BR-07** | Observation work longer than one hour consumes one session.                 |
+| **BR-07** | An observation consumes one session when the Admin chose that when recording it. |
 | **BR-08** | The athlete is notified at one remaining session.                           |
 | **BR-09** | The athlete is notified again when the package reaches zero.                |
 | **BR-10** | Paused athletes cannot log in.                                              |
 | **BR-11** | Paused athlete data remains available to the Admin.                         |
 | **BR-12** | Data is retained until deleted by the Admin, subject to legal requirements. |
 | **BR-13** | Calendly Standard is the approved booking solution for Version 1.           |
-| **BR-14** | InstaPay payment is confirmed manually by the Admin.                        |
+| **BR-14** | InstaPay payment is confirmed manually by the Admin. The platform never proxies InstaPay, never sees a transaction, and never verifies one automatically. |
 | **BR-15** | Whiteboard or notes links may be shared with the athlete.                   |
 | **BR-16** | Chat is one-to-one between the Admin and an athlete.                        |
 | **BR-17** | Text and voice notes are required; images are optional if feasible.         |

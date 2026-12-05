@@ -41,9 +41,20 @@ public sealed class ForgotPasswordHandler(
 
         var link = resetUrlTemplate.Replace("{token}", Uri.EscapeDataString(raw), StringComparison.Ordinal);
 
-        await email.SendAsync(
-            EmailTemplates.PasswordReset(user.Email, link, PasswordResetToken.LifetimeHours,
-                branding: branding.Value.ToBranding()), ct);
+        try
+        {
+            await email.SendAsync(
+                EmailTemplates.PasswordReset(user.Email, link, PasswordResetToken.LifetimeHours,
+                    branding: branding.Value.ToBranding()), ct);
+        }
+        catch (EmailDeliveryException ex)
+        {
+            // Still a success to the caller. An error here, and only for known addresses, would
+            // reveal which emails have accounts - the very thing the uniform reply prevents. The
+            // unsent token is harmless: nobody holds it, and it expires on its own.
+            logger.LogError(ex, "Password reset email for user {UserId} could not be sent", user.Id);
+            return Result.Success();
+        }
 
         // Note the user id, never the address or the token itself (CLAUDE.md section 7).
         logger.LogInformation("Password reset token issued for user {UserId}", user.Id);

@@ -1,3 +1,4 @@
+using BeyondMovement.Infrastructure.Storage;
 using BeyondMovement.Modules.Identity.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -36,8 +37,14 @@ public sealed class TestEmailOutbox : IEmailSender
         get { lock (_gate) return [.. _messages]; }
     }
 
+    /// <summary>When set, every send fails the way a real provider outage does.</summary>
+    public bool Failing { get; set; }
+
     public Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
+        if (Failing)
+            throw new EmailDeliveryException("The test outbox is refusing mail.");
+
         lock (_gate) _messages.Add(message);
         return Task.CompletedTask;
     }
@@ -54,6 +61,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string AdminPassword = "Integration#Test2026";
 
     public StubGoogleTokenValidator GoogleValidator { get; } = new();
+
+    /// <summary>
+    /// Object storage for every test. Registered in the base factory so no test, in any suite,
+    /// can reach real S3 — or needs AWS credentials to start the app.
+    /// </summary>
+    public FakeObjectStorage Storage { get; } = new();
 
     // Pinned to the same major version as docker-compose, so tests and local development
     // run against the same PostgreSQL.
@@ -80,6 +93,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["App:PasswordResetUrlTemplate"] = "beyondmovement://reset-password?token={token}",
                 ["App:MinimumSupportedAppVersion"] = "1.0.0",
                 ["Google:ClientId:Web"] = "test-web-client-id.apps.googleusercontent.com",
+                ["Jobs:Enabled"] = "false",
+
+                // A transport is required outside Development, and some suites start the app as
+                // Production. The sender itself is replaced by TestEmailOutbox below.
+                ["Email:FromAddress"] = "noreply@beyondmovement.test",
+                ["Email:Smtp:Host"] = "localhost",
 
                 // Every test shares one source address, so the production limit would have
                 // the suite throttling itself. RateLimitTests asserts the limit separately.
@@ -97,6 +116,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<TestEmailOutbox>();
             services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<TestEmailOutbox>());
+
+            services.RemoveAll<IObjectStorage>();
+            services.AddSingleton<IObjectStorage>(Storage);
         });
     }
 

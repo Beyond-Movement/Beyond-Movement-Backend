@@ -25,6 +25,18 @@ public static class IdentityErrors
     public static readonly Error InvalidRefreshToken =
         new(ApiErrorCodes.InvalidRefreshToken, "The refresh token is invalid or expired.", Status.Unauthorized);
 
+    public static readonly Error TokenTransportUnsupported =
+        new(ApiErrorCodes.TokenTransportUnsupported,
+            "X-Token-Transport must be 'cookie', or be left out.", Status.BadRequest);
+
+    public static readonly Error OriginNotAllowed =
+        new(ApiErrorCodes.OriginNotAllowed,
+            "Cookie transport is only available to the Beyond Movement web app.", Status.Forbidden);
+
+    public static readonly Error RefreshSuperseded =
+        new(ApiErrorCodes.RefreshSuperseded,
+            "This refresh token was already used by another request moments ago.", Status.Unauthorized);
+
     public static readonly Error InvalidResetToken =
         new(ApiErrorCodes.InvalidResetToken, "The reset link is invalid or has expired.", Status.BadRequest);
 
@@ -63,6 +75,15 @@ public static class IdentityErrors
     public static readonly Error InvitationRevoked =
         new(ApiErrorCodes.InvitationRevoked, "That invitation was cancelled by your coach.", Status.BadRequest);
 
+    /// <summary>
+    /// The invitation is saved but its email did not go out. Sending to the same address again
+    /// replaces the code, so retrying is safe and is the whole recovery.
+    /// </summary>
+    public static readonly Error InvitationEmailFailed =
+        new(ApiErrorCodes.InvitationEmailFailed,
+            "The invitation was saved, but the email could not be sent. Try sending it again in a few minutes.",
+            Status.BadGateway);
+
     public static readonly Error RegistrationTokenInvalid =
         new(ApiErrorCodes.RegistrationTokenInvalid,
             "This registration session has expired. Enter your invitation code again.", Status.BadRequest);
@@ -88,6 +109,16 @@ public static class IdentityErrors
     public static readonly Error AthleteNotFound =
         new(ApiErrorCodes.AthleteNotFound, "No such athlete.", Status.NotFound);
 
+    /// <summary>
+    /// The submitted zone is not one this server can resolve.
+    /// <para>
+    /// Refused rather than quietly ignored: the dashboard's own resolver falls back to UTC
+    /// without complaint, so a rejected write is the only place a bad id is ever visible.
+    /// </para>
+    /// </summary>
+    public static readonly Error TimeZoneInvalid =
+        new(ApiErrorCodes.TimeZoneInvalid, "Use a valid IANA time zone, such as Africa/Cairo.", Status.BadRequest);
+
     /// <summary>Lockout with the remaining time, so the app can show a real countdown.</summary>
     public static Error LockedFor(TimeSpan remaining) =>
         AccountLocked with { RetryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds)) };
@@ -100,5 +131,6 @@ public static class IdentityErrors
         public const int NotFound = 404;
         public const int Conflict = 409;
         public const int Locked = 423;
+        public const int BadGateway = 502;
     }
 }

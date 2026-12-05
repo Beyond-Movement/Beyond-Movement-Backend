@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
-    <PackageReference Include="Microsoft.AspNetCore.Identity" Version="2.3.12" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.11" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
@@ -23,7 +23,12 @@
     <ProjectReference Include="..\..\src\BeyondMovement.SharedKernel\BeyondMovement.SharedKernel.csproj" />
     <ProjectReference Include="..\..\src\BeyondMovement.Modules.Identity\BeyondMovement.Modules.Identity.csproj" />
     <ProjectReference Include="..\..\src\BeyondMovement.Modules.Packages\BeyondMovement.Modules.Packages.csproj" />
+    <ProjectReference Include="..\..\src\BeyondMovement.Modules.Scheduling\BeyondMovement.Modules.Scheduling.csproj" />
     <ProjectReference Include="..\..\src\BeyondMovement.Infrastructure\BeyondMovement.Infrastructure.csproj" />
+
+    <!-- The dashboard period/timezone maths lives in the Api composition root, where the
+         cross-module read models live. It is pure and worth testing without a database. -->
+    <ProjectReference Include="..\..\src\BeyondMovement.Api\BeyondMovement.Api.csproj" />
   </ItemGroup>
 
 </Project>

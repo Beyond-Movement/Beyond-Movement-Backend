@@ -46,6 +46,26 @@ public class PasswordVerificationTests
     }
 
     [Fact]
+    public void Hashes_written_by_the_legacy_package_still_verify()
+    {
+        // Produced by Microsoft.AspNetCore.Identity 2.3.12's PasswordHasher (format v3,
+        // 10,000 iterations) before the move to Microsoft.Extensions.Identity.Core. Every
+        // password stored until then has this shape, so it must keep signing people in.
+        const string legacyHash =
+            "AQAAAAEAACcQAAAAEHvGEMmPO1b2XXRPo0O7RTXxNswCQmm75lyTnFcqAanafiGqRN0pEoq0gRqLWkxs9A==";
+        var hasher = new PasswordHasher<User>();
+        var user = User.CreateAdmin("admin@beyondmovement.com", "Admin", legacyHash, Now);
+
+        var right = hasher.VerifyHashedPassword(user, legacyHash, "Legacy-Hash-Check-2026");
+        var wrong = hasher.VerifyHashedPassword(user, legacyHash, "not-the-password");
+
+        // The newer default uses more iterations, so it asks for a rehash - still a success,
+        // and the login and change-password handlers reject only Failed.
+        Assert.Equal(PasswordVerificationResult.SuccessRehashNeeded, right);
+        Assert.Equal(PasswordVerificationResult.Failed, wrong);
+    }
+
+    [Fact]
     public void Stored_hash_is_not_the_password()
     {
         var (user, _) = CreateAdminWith("Correct#Horse7Battery");

@@ -27,9 +27,9 @@ public sealed class RegisterValidator : AbstractValidator<RegisterRequest>
 }
 
 /// <summary>
-/// Every field is required, enforced here rather than trusted from the app: the mobile client
-/// is not the only thing that can reach this endpoint, and <c>profileCompleted: true</c> is a
-/// promise the rest of the system reads.
+/// Every field is required, enforced here rather than trusted from the app: the
+/// mobile client is not the only thing that can reach this endpoint, and
+/// <c>profileCompleted: true</c> is a promise the rest of the system reads.
 /// </summary>
 public sealed class CompleteProfileValidator : AbstractValidator<CompleteProfileRequest>
 {
@@ -39,7 +39,16 @@ public sealed class CompleteProfileValidator : AbstractValidator<CompleteProfile
     public CompleteProfileValidator(IClock clock)
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Sport).NotEmpty().MaximumLength(100);
+
+        // Presence only. Whether the id is in the catalogue is the Athletes module's to answer,
+        // and CompleteProfileHandler does — this module cannot see that table.
+        RuleFor(x => x.SportId)
+            .NotEmpty()
+            .WithMessage("Choose a sport from the list.");
+
+        // The same rules the Admin's profile edit applies: one column, one definition of what
+        // may go in it. Required here as there — see PhonePolicy.ApplyPhoneRules.
+        RuleFor(x => x.Phone).ApplyPhoneRules();
 
         // A value outside the enum never binds, so this catches the one case that does reach
         // us: default(Gender) from a caller that omitted the field entirely.

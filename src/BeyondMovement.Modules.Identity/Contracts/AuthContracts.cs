@@ -10,9 +10,14 @@ public sealed record LoginRequest(string Email, string Password, string? DeviceI
 /// <param name="IdToken">The ID token from the native Google sign-in on the device.</param>
 public sealed record GoogleSignInRequest(string IdToken, string? DeviceId = null);
 
-public sealed record RefreshRequest(string RefreshToken, string? DeviceId = null);
+/// <param name="RefreshToken">
+/// Required with body transport (the native apps). Ignored with cookie transport, where the token
+/// comes from the HttpOnly cookie instead - the web app sends no token here, or no body at all.
+/// </param>
+public sealed record RefreshRequest(string? RefreshToken, string? DeviceId = null);
 
-public sealed record LogoutRequest(string RefreshToken);
+/// <param name="RefreshToken">As for <see cref="RefreshRequest"/>: the body for native, the cookie for web.</param>
+public sealed record LogoutRequest(string? RefreshToken);
 
 public sealed record ForgotPasswordRequest(string Email);
 
@@ -50,9 +55,13 @@ public sealed record UserSummary(
     bool ProfileCompleted,
     AthleteListSort? AthleteListSort);
 
+/// <param name="RefreshToken">
+/// Always present for the native apps (body transport). Null for the web app (cookie transport):
+/// the token is in the HttpOnly <c>__Secure-bm_refresh</c> cookie instead and never in JSON.
+/// </param>
 public sealed record AuthResponse(
     string AccessToken,
-    string RefreshToken,
+    string? RefreshToken,
     int ExpiresInSeconds,
     int RefreshExpiresInSeconds,
     UserSummary User);
@@ -71,6 +80,17 @@ public sealed record AuthResponse(
 /// <param name="MinimumSupportedAppVersion">
 /// The oldest mobile build this API still supports, for the forced-upgrade prompt.
 /// </param>
+/// <param name="TimeZone">
+/// The zone currently stored for this user, exactly as it was last written — an IANA id such as
+/// <c>Africa/Cairo</c>, or <c>UTC</c> for a user whose zone has never been set.
+/// <para>
+/// Here rather than on the profile because it is <b>device state, not a profile field</b>: there
+/// is no time-zone setting in the app and the user never chooses it. On start-up the app detects
+/// the device zone, compares it with this value, and calls
+/// <c>PUT /api/v1/auth/me/timezone</c> only when the two differ. Without this field that
+/// comparison is impossible and the app would have to write on every launch.
+/// </para>
+/// </param>
 public sealed record CurrentUserResponse(
     Guid Id,
     UserRole Role,
@@ -80,4 +100,21 @@ public sealed record CurrentUserResponse(
     Guid CoachId,
     bool ProfileCompleted,
     AthleteListSort? AthleteListSort,
-    string MinimumSupportedAppVersion);
+    string MinimumSupportedAppVersion,
+    string TimeZone);
+
+/// <summary>
+/// The device's detected zone, pushed by the app rather than chosen by the user.
+/// </summary>
+/// <param name="TimeZone">
+/// An IANA id such as <c>Africa/Cairo</c>. A Windows id is accepted too, but send IANA: it is
+/// what a mobile platform reports, and it is what comes back from <c>/auth/me</c> for comparison.
+/// Anything this server cannot resolve is refused with <c>TIME_ZONE_INVALID</c>.
+/// </param>
+public sealed record UpdateTimeZoneRequest(string TimeZone);
+
+/// <summary>
+/// The zone as stored after the write — the value a later <c>/auth/me</c> will return, so the
+/// app can settle its local copy without a follow-up read.
+/// </summary>
+public sealed record TimeZoneResponse(string TimeZone);

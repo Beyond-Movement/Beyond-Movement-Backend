@@ -50,9 +50,19 @@ public sealed class CreateInvitationHandler(
 
         await db.SaveChangesAsync(ct);
 
-        await email.SendAsync(
-            EmailTemplates.Invitation(address, rawCode, invitation.ExpiresAtUtc,
-                branding: branding.Value.ToBranding()), ct);
+        try
+        {
+            await email.SendAsync(
+                EmailTemplates.Invitation(address, rawCode, invitation.ExpiresAtUtc,
+                    branding: branding.Value.ToBranding()), ct);
+        }
+        catch (EmailDeliveryException ex)
+        {
+            // The invitation stays pending with a code nobody received. Sending again to the same
+            // address replaces that code (above), so the Admin's retry is the whole recovery.
+            logger.LogError(ex, "Invitation {InvitationId} saved but its email could not be sent", invitation.Id);
+            return Result<InvitationResponse>.Failure(IdentityErrors.InvitationEmailFailed);
+        }
 
         await audit.WriteAsync("InvitationSent", adminUserId, $"Invitation {invitation.Id} issued.", ct);
 

@@ -96,6 +96,41 @@ public sealed class AthleteManagementTests(AthleteApiFactory factory) : IClassFi
         AssertNames(page, "Alex Thompson");
     }
 
+    /// <summary>
+    /// The sport is matched on the catalogue's name now that the profile stores only an id —
+    /// still case-insensitively, and still on any part of it.
+    /// </summary>
+    [Fact]
+    public async Task Search_matches_part_of_the_sport_name()
+    {
+        var admin = await AdminClientAsync();
+
+        AssertNames(await ListAsync(admin, "?search=SWIM"), "Jordan Blake");
+        AssertNames(await ListAsync(admin, "?search=letic"), "Sam Reed");
+    }
+
+    [Fact]
+    public async Task Every_row_carries_the_sport_id_and_its_catalogue_name()
+    {
+        var admin = await AdminClientAsync();
+
+        var items = (await ListAsync(admin, "?pageSize=100")).GetProperty("items").EnumerateArray()
+            .ToDictionary(i => i.GetProperty("email").GetString()!);
+
+        var alex = items["alex@nowhere.test"];
+        Assert.Equal(Sports.Id("Tennis"), alex.GetProperty("sportId").GetGuid());
+        Assert.Equal("Tennis", alex.GetProperty("sport").GetString());
+
+        var jordan = items["jordan@nowhere.test"];
+        Assert.Equal(Sports.Id("Swimming"), jordan.GetProperty("sportId").GetGuid());
+        Assert.Equal("Swimming", jordan.GetProperty("sport").GetString());
+
+        // Not completed: no sport yet, and both halves say so.
+        var robin = items["robin@nowhere.test"];
+        Assert.Equal(JsonValueKind.Null, robin.GetProperty("sportId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, robin.GetProperty("sport").ValueKind);
+    }
+
     [Fact]
     public async Task Search_also_matches_the_email()
     {
@@ -121,6 +156,36 @@ public sealed class AthleteManagementTests(AthleteApiFactory factory) : IClassFi
         var athlete = Assert.Single(items);
         Assert.Equal(JsonValueKind.Null, athlete.GetProperty("fullName").ValueKind);
         Assert.Equal("nameless@nowhere.test", athlete.GetProperty("email").GetString());
+    }
+
+    [Fact]
+    public async Task Every_row_carries_both_the_user_id_and_the_profile_id()
+    {
+        var admin = await AdminClientAsync();
+
+        var page = await ListAsync(admin, "?search=alex@nowhere");
+        var athlete = Assert.Single(page.GetProperty("items").EnumerateArray().ToList());
+
+        var userId = athlete.GetProperty("id").GetGuid();
+        var profileId = athlete.GetProperty("athleteProfileId").GetGuid();
+
+        Assert.NotEqual(Guid.Empty, profileId);
+
+        // The two are different ids for different things, and the whole reason the row carries
+        // both: /athletes/{athleteId} takes the user id, while sessions and packages are keyed
+        // by the profile id. Asserting they differ is what would catch the wrong one being
+        // mapped — a bug that would otherwise only surface as a 404 in the mobile app.
+        Assert.NotEqual(userId, profileId);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var expected = await db.AthleteProfiles.AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .Select(x => x.Id)
+            .SingleAsync();
+
+        Assert.Equal(expected, profileId);
     }
 
     [Fact]
@@ -184,9 +249,11 @@ public sealed class AthleteManagementTests(AthleteApiFactory factory) : IClassFi
 
         var names = Names(await ListAsync(admin, "?sort=Sport"));
 
-        // Otherwise a blank sport would head the list and look like a bug to the coach. Two
-        // athletes have no sport — one named, one not — and both belong at the end.
-        Assert.Equal<IEnumerable<string?>>(["Robin Vale", null], names[^2..]);
+        // Alphabetical by the catalogue name: Athletics, Swimming, Tennis. Then the two athletes
+        // with no sport — one named, one not — because a blank sport heading the list would look
+        // like a bug to the coach.
+        Assert.Equal<IEnumerable<string?>>(
+            ["Sam Reed", "Jordan Blake", "Alex Thompson", "Robin Vale", null], names);
     }
 
     [Fact]
@@ -246,11 +313,41 @@ public sealed class AthleteManagementTests(AthleteApiFactory factory) : IClassFi
         var athlete = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{id}");
 
         Assert.Equal("Alex Thompson", athlete.GetProperty("fullName").GetString());
+        Assert.Equal(Sports.Id("Tennis"), athlete.GetProperty("sportId").GetGuid());
         Assert.Equal("Tennis", athlete.GetProperty("sport").GetString());
         Assert.Equal("Female", athlete.GetProperty("gender").GetString());
         Assert.Equal("2001-04-17", athlete.GetProperty("dateOfBirth").GetString());
         Assert.Equal("Active", athlete.GetProperty("status").GetString());
-        Assert.Equal(JsonValueKind.Null, athlete.GetProperty("phone").ValueKind);   // nothing collects it yet
+        // Optional, and this fixture's athletes have never given one. The athlete's own Edit
+        // Profile screen writes it now, so null here means "not given", not "cannot be given".
+        Assert.Equal(JsonValueKind.Null, athlete.GetProperty("phone").ValueKind);
+    }
+
+    /// <summary>
+    /// Both ids, and they are not interchangeable. The detail is reachable without going through
+    /// the list - a deep link, a notification, a restored tab - and the profile id is what
+    /// sessions and packages are keyed by, so a screen that only had the user id would have to
+    /// fetch a list it never came from to learn the other half.
+    /// </summary>
+    [Fact]
+    public async Task The_profile_carries_the_profile_id_as_well_as_the_user_id()
+    {
+        var admin = await AdminClientAsync();
+        var row = (await ListAsync(admin, "?search=Alex")).GetProperty("items")[0];
+
+        var userId = row.GetProperty("id").GetGuid();
+        var athlete = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{userId}");
+
+        Assert.Equal(userId, athlete.GetProperty("id").GetGuid());
+
+        // The same profile id the list row carries, so the two screens agree.
+        Assert.Equal(
+            row.GetProperty("athleteProfileId").GetGuid(),
+            athlete.GetProperty("athleteProfileId").GetGuid());
+
+        Assert.NotEqual(
+            athlete.GetProperty("id").GetGuid(),
+            athlete.GetProperty("athleteProfileId").GetGuid());
     }
 
     [Fact]

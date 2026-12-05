@@ -5,7 +5,8 @@ public sealed class EmailOptions
     public const string SectionName = "Email";
 
     /// <summary>
-    /// Must be an address on a domain verified in Postmark, with SPF and DKIM records in place.
+    /// Must be an address on a domain verified with the provider (Amazon SES in production, or
+    /// Postmark), with DKIM records in place.
     /// Sending from an unverified domain is rejected outright, and even when accepted it lands
     /// in spam — which for an invitation means the athlete never joins (BR-01).
     /// </summary>
@@ -37,8 +38,8 @@ public sealed class EmailOptions
         !string.IsNullOrWhiteSpace(Postmark.ServerToken) && !string.IsNullOrWhiteSpace(FromAddress);
 
     /// <summary>
-    /// SMTP is usable. Intended for a local mail catcher during development; production uses
-    /// Postmark, which wins when both are configured.
+    /// SMTP is usable: Amazon SES in production, a local mail catcher in development. Postmark
+    /// wins when both are configured.
     /// </summary>
     public bool SmtpConfigured =>
         !string.IsNullOrWhiteSpace(Smtp.Host) && !string.IsNullOrWhiteSpace(FromAddress);

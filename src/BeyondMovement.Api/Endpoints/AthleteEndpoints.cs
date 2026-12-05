@@ -66,7 +66,11 @@ public static class AthleteEndpoints
             "at 1 and pageSize is capped at 100 - values outside the range are clamped rather " +
             "than rejected. Paused athletes are always included: pausing hides an athlete from " +
             "themselves, never from their coach. Athletes who have registered but not completed " +
-            "their profile are also always included, with fullName null.")
+            "their profile are also always included, with fullName null. " +
+            "Each row carries two ids and they are not interchangeable: id is the athlete's " +
+            "USER id, which every /athletes/{athleteId} path takes, while athleteProfileId is " +
+            "the PROFILE id that sessions and purchased packages are keyed by - it is what " +
+            "POST /sessions/observations wants in its body. Both are always present.")
         .Produces<PagedResult<AthleteListItem>>()
         .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
         .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
@@ -91,8 +95,13 @@ public static class AthleteEndpoints
         .WithName("GetAthlete")
         .WithSummary("One athlete, read-only.")
         .WithDescription(
-            "Read-only in phase 2 - there is no endpoint to change an athlete's personal " +
-            "details. phone is always null for now, because no screen collects one yet. " +
+            "Read-only for the ADMIN: there is still no endpoint for a coach to change an " +
+            "athlete's personal details - that was deferred by the client. The athlete edits " +
+            "their own through POST /api/v1/athletes/me/profile, so what this returns can change " +
+            "underneath the coach. " +
+            "phone is E.164, and every athlete profile save requires one - but it is null for " +
+            "an athlete who has not saved their profile since phone numbers became required, " +
+            "so a screen must handle both. " +
             "Profile photo is deferred until file storage exists. An unknown id, another " +
             "coach's athlete and a deleted athlete all return 404 ATHLETE_NOT_FOUND.")
         .Produces<AthleteDetail>()
