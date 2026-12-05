@@ -241,8 +241,9 @@ public static class AuthEndpoints
         .WithDescription(
             "Always returns 200, whether or not the address exists — it cannot be used to discover " +
             "accounts, so never show a 'no account found' message. When an account does exist, an " +
-            "email is sent containing a deep link of the form " +
-            "beyondmovement://reset-password?token=<token>. The token is single-use, expires after " +
+            "email is sent containing a link of the form " +
+            "https://app.beyondmovementbyn.com/reset-password?token=<token> (configured by " +
+            "App:PasswordResetUrlTemplate). The token is single-use, expires after " +
             "one hour, and is URL-encoded in the link, so decode it before sending it to " +
             "/auth/reset-password. " +
             "Rate-limited on two axes: 3 requests per hour per email address, and 10 per hour " +

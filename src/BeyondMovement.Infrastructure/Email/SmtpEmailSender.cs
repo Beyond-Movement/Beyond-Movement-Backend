@@ -7,13 +7,13 @@ using Microsoft.Extensions.Options;
 namespace BeyondMovement.Infrastructure.Email;
 
 /// <summary>
-/// Sends over plain SMTP. Its purpose is local development against a mail catcher such as
-/// Mailpit, where messages can be opened and their links clicked without a provider account,
-/// a verified domain, or any risk of reaching a real person.
-/// <para>
-/// Production uses <see cref="PostmarkEmailSender"/>: deliverability of an invitation is the
-/// difference between an athlete joining and not (BR-01), and that needs a real provider.
-/// </para>
+/// Sends over SMTP with STARTTLS when <see cref="SmtpOptions.UseSsl"/> is set. Two uses:
+/// <list type="bullet">
+/// <item>Production, through Amazon SES (<c>email-smtp.ap-south-1.amazonaws.com:587</c>, SES SMTP
+/// credentials, a from-address on the DKIM-verified domain).</item>
+/// <item>Local development against a mail catcher such as Mailpit, where messages can be opened and
+/// their links clicked with no risk of reaching a real person.</item>
+/// </list>
 /// </summary>
 public sealed class SmtpEmailSender(
     IOptions<EmailOptions> options,
@@ -61,13 +61,16 @@ public sealed class SmtpEmailSender(
             logger.LogInformation("Email sent over SMTP to {Host}:{Port}: {Subject}",
                 smtp.Host, smtp.Port, message.Subject);
         }
-        catch (SmtpException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // SmtpException covers most failures, but TLS and credential problems can surface as
+            // other types. All of them mean the same thing to the caller: the email did not go.
             logger.LogError(ex, "SMTP send failed to {Host}:{Port}", smtp.Host, smtp.Port);
 
-            throw new InvalidOperationException(
-                $"Sending email over SMTP failed ({smtp.Host}:{smtp.Port}). " +
-                "Is the mail container running? Try: docker compose up -d mailpit", ex);
+            throw new EmailDeliveryException(
+                $"Sending email over SMTP failed ({smtp.Host}:{smtp.Port}). Locally, check the mail " +
+                "catcher is running (docker compose up -d mailpit); in production, check the SES " +
+                "credentials and that the from-address is on the verified domain.", ex);
         }
     }
 }

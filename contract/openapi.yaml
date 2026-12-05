@@ -605,16 +605,17 @@ paths:
       summary: Send a password reset link to the address, if an account exists.
       description: 'Always returns 200, whether or not the address exists — it cannot
         be used to discover accounts, so never show a ''no account found'' message.
-        When an account does exist, an email is sent containing a deep link of the
-        form beyondmovement://reset-password?token=<token>. The token is single-use,
-        expires after one hour, and is URL-encoded in the link, so decode it before
-        sending it to /auth/reset-password. Rate-limited on two axes: 3 requests per
-        hour per email address, and 10 per hour per IP. Either limit returns 429 TOO_MANY_REQUESTS
-        with retryAfterSeconds in the body and a Retry-After header, both in seconds
-        and both up to 3600 - show minutes, not seconds. The per-email limit counts
-        the address that was submitted, whether or not an account exists, so a 429
-        still reveals nothing about who is registered: treat it exactly like the 200,
-        as ''we have sent a link if that address is known''.'
+        When an account does exist, an email is sent containing a link of the form
+        https://app.beyondmovementbyn.com/reset-password?token=<token> (configured
+        by App:PasswordResetUrlTemplate). The token is single-use, expires after one
+        hour, and is URL-encoded in the link, so decode it before sending it to /auth/reset-password.
+        Rate-limited on two axes: 3 requests per hour per email address, and 10 per
+        hour per IP. Either limit returns 429 TOO_MANY_REQUESTS with retryAfterSeconds
+        in the body and a Retry-After header, both in seconds and both up to 3600
+        - show minutes, not seconds. The per-email limit counts the address that was
+        submitted, whether or not an account exists, so a 429 still reveals nothing
+        about who is registered: treat it exactly like the 200, as ''we have sent
+        a link if that address is known''.'
       operationId: ForgotPassword
       requestBody:
         content:
@@ -980,7 +981,9 @@ paths:
         — the response never contains it, so the Admin cannot pass it on by another
         route. Re-inviting an address that already has a pending invitation replaces
         the old code rather than creating a second one. Returns 409 EMAIL_ALREADY_REGISTERED
-        if an account exists.
+        if an account exists, and 502 INVITATION_EMAIL_FAILED if the invitation was saved
+        but the email could not be sent (sending again to the same address is safe and
+        replaces the code).
       operationId: CreateInvitation
       requestBody:
         content:
@@ -1015,6 +1018,12 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '409':
           description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '502':
+          description: Bad Gateway
           content:
             application/problem+json:
               schema:
@@ -1060,7 +1069,8 @@ paths:
       - Invitations
       summary: Issue a fresh code and email it again.
       description: The previous code stops working immediately, so only one code is
-        ever live.
+        ever live. Returns 502 INVITATION_EMAIL_FAILED if the new code could not be emailed;
+        resending again is safe.
       operationId: ResendInvitation
       parameters:
       - name: id
@@ -1090,6 +1100,12 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '403':
           description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '502':
+          description: Bad Gateway
           content:
             application/problem+json:
               schema:
@@ -5160,6 +5176,7 @@ components:
           - INVALID_REFRESH_TOKEN
           - INVALID_RESET_TOKEN
           - INVALID_TOKEN
+          - INVITATION_EMAIL_FAILED
           - INVITATION_EXPIRED
           - INVITATION_INVALID
           - INVITATION_REQUIRED

@@ -567,7 +567,10 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.HasIndex("CoachId", "Status");
 
-                    b.ToTable("Invitations", (string)null);
+                    b.ToTable("Invitations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Invitations_EmailLowerCase", "\"Email\" = lower(\"Email\")");
+                        });
                 });
 
             modelBuilder.Entity("BeyondMovement.Modules.Identity.Domain.PasswordResetToken", b =>
@@ -727,7 +730,10 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.HasIndex("CoachId", "Role", "Status");
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_EmailLowerCase", "\"Email\" = lower(\"Email\")");
+                        });
                 });
 
             modelBuilder.Entity("BeyondMovement.Modules.Packages.Domain.AthletePackagePrice", b =>

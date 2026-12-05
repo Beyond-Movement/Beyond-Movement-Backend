@@ -8,7 +8,11 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 {
     public void Configure(EntityTypeBuilder<User> b)
     {
-        b.ToTable("Users");
+        b.ToTable("Users", t =>
+            // The unique index on Email is exact-match, so "A@x.com" and "a@x.com" would both
+            // fit. User lower-cases on every write; this makes the database refuse anything
+            // that skipped it, so the uniqueness really is case-insensitive.
+            t.HasCheckConstraint("CK_Users_EmailLowerCase", "\"Email\" = lower(\"Email\")"));
         b.HasKey(x => x.Id);
 
         b.Property(x => x.Email).IsRequired().HasMaxLength(256);

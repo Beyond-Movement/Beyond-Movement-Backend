@@ -7,6 +7,56 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Invitation email failures: `502 INVITATION_EMAIL_FAILED`
+
+**New error code; no request or response shape changed.** Before, an email provider failure while
+creating or resending an invitation produced an untyped 500, although the invitation had been
+saved. Now it is a typed problem the app can explain.
+
+| Endpoint | When | Response |
+|---|---|---|
+| `POST /api/v1/invitations` | invitation saved, email not sent | `502` `INVITATION_EMAIL_FAILED` |
+| `POST /api/v1/invitations/{id}/resend` | new code saved, email not sent | `502` `INVITATION_EMAIL_FAILED` |
+| `POST /api/v1/auth/forgot-password` | reset email not sent | unchanged: always `200` |
+
+Forgot password keeps answering 200 on purpose: an error only for real accounts would reveal which
+addresses have one. The failure is logged on the server.
+
+### For the app
+
+- Show the problem's `message` (or: "The invitation was saved, but the email couldn't be sent. Try
+  again in a few minutes.") and keep the form filled in so the Admin can resend.
+- Sending again to the same address is safe: it replaces the pending invitation's code instead of
+  creating a second invitation.
+
+---
+
+## Password-reset email links into the PWA
+
+**No request or response shape changed. The link inside the email did.** The app launches as a
+PWA, and a `beyondmovement://` link only opens an installed native app, so a PWA user would have
+received a link that does nothing.
+
+| | Before | Now |
+|---|---|---|
+| Link in the reset email | `beyondmovement://reset-password?token=…` | `https://app.beyondmovementbyn.com/reset-password?token=…` |
+| Development | the same custom scheme | `http://localhost:8080/reset-password?token=…` (the local PWA) |
+| Where it is set | `App:PasswordResetUrlTemplate` | unchanged; only the default moved |
+
+The token is URL-encoded in the link exactly as before; decode it before posting it to
+`POST /api/v1/auth/reset-password`. Only the description of `POST /auth/forgot-password` changed in
+`openapi.yaml`.
+
+### For the app
+
+- **Web (PWA):** `/reset-password?token=` is already a route; nothing to change.
+- **Android and iOS:** the link now opens the PWA in the browser, where the reset completes. To
+  open it in the installed app instead, register `app.beyondmovementbyn.com/reset-password` as an
+  Android App Link and an iOS Universal Link. The existing `beyondmovement://` handler no longer
+  receives anything from the backend.
+
+---
+
 ## Web refresh-token cookie — opt-in `X-Token-Transport: cookie`
 
 **Not breaking for the native apps. No Flutter change needed for Android or iOS.** A request

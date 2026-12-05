@@ -37,8 +37,14 @@ public sealed class TestEmailOutbox : IEmailSender
         get { lock (_gate) return [.. _messages]; }
     }
 
+    /// <summary>When set, every send fails the way a real provider outage does.</summary>
+    public bool Failing { get; set; }
+
     public Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
+        if (Failing)
+            throw new EmailDeliveryException("The test outbox is refusing mail.");
+
         lock (_gate) _messages.Add(message);
         return Task.CompletedTask;
     }
@@ -88,6 +94,11 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["App:MinimumSupportedAppVersion"] = "1.0.0",
                 ["Google:ClientId:Web"] = "test-web-client-id.apps.googleusercontent.com",
                 ["Jobs:Enabled"] = "false",
+
+                // A transport is required outside Development, and some suites start the app as
+                // Production. The sender itself is replaced by TestEmailOutbox below.
+                ["Email:FromAddress"] = "noreply@beyondmovement.test",
+                ["Email:Smtp:Host"] = "localhost",
 
                 // Every test shares one source address, so the production limit would have
                 // the suite throttling itself. RateLimitTests asserts the limit separately.

@@ -95,7 +95,7 @@ public class PostmarkEmailSenderTests
             HttpStatusCode.MultipleChoices,
             """{"ErrorCode":400,"Message":"Sender signature not confirmed"}""");
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(Message));
+        var exception = await Assert.ThrowsAsync<EmailDeliveryException>(() => sender.SendAsync(Message));
 
         Assert.Contains("Sender signature not confirmed", exception.Message);
     }
@@ -106,6 +106,6 @@ public class PostmarkEmailSenderTests
         var (sender, _) = Create(HttpStatusCode.Unauthorized, """{"Message":"Invalid token"}""");
 
         // Swallowing this would leave invitations that were never delivered, with no signal.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(Message));
+        await Assert.ThrowsAsync<EmailDeliveryException>(() => sender.SendAsync(Message));
     }
 }

@@ -8,7 +8,9 @@ public sealed class InvitationConfiguration : IEntityTypeConfiguration<Invitatio
 {
     public void Configure(EntityTypeBuilder<Invitation> b)
     {
-        b.ToTable("Invitations");
+        b.ToTable("Invitations", t =>
+            // Matched against Users.Email at registration, so it must follow the same rule.
+            t.HasCheckConstraint("CK_Invitations_EmailLowerCase", "\"Email\" = lower(\"Email\")"));
         b.HasKey(x => x.Id);
 
         b.Property(x => x.Email).IsRequired().HasMaxLength(256);

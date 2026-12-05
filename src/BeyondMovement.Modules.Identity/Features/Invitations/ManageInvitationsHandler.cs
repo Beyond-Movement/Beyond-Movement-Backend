@@ -58,9 +58,18 @@ public sealed class ManageInvitationsHandler(
 
         await db.SaveChangesAsync(ct);
 
-        await email.SendAsync(
-            EmailTemplates.Invitation(invitation.Email, rawCode, invitation.ExpiresAtUtc,
-                isResend: true, branding: branding.Value.ToBranding()), ct);
+        try
+        {
+            await email.SendAsync(
+                EmailTemplates.Invitation(invitation.Email, rawCode, invitation.ExpiresAtUtc,
+                    isResend: true, branding: branding.Value.ToBranding()), ct);
+        }
+        catch (EmailDeliveryException ex)
+        {
+            // The earlier code was already replaced, so a retry is needed either way.
+            logger.LogError(ex, "Invitation {InvitationId} resend could not be emailed", invitation.Id);
+            return Result<InvitationResponse>.Failure(IdentityErrors.InvitationEmailFailed);
+        }
 
         await audit.WriteAsync("InvitationResent", adminUserId, $"Invitation {invitation.Id} resent.", ct);
         logger.LogInformation("Invitation {InvitationId} resent (send #{SendCount})",

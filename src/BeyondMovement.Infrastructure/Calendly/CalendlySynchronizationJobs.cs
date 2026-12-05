@@ -7,6 +7,7 @@ using BeyondMovement.SharedKernel;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace BeyondMovement.Infrastructure.Calendly;
 
@@ -26,8 +27,11 @@ public sealed class DisabledSchedulingJobScheduler : ISchedulingJobScheduler
 
 public sealed class CalendlySynchronizationJobs(
     AppDbContext db, ICalendlyClient client, ICalendlyWebhookParser parser,
-    SchedulingService scheduling, IClock clock, ILogger<CalendlySynchronizationJobs> logger)
+    SchedulingService scheduling, IClock clock, IOptions<CalendlyOptions> options,
+    ILogger<CalendlySynchronizationJobs> logger)
 {
+    public const string ReconciliationJobId = "calendly-reconciliation";
+
     [AutomaticRetry(Attempts = 5, DelaysInSeconds = new[] { 60, 300, 900, 3600, 21600 }, OnAttemptsExceeded = AttemptsExceededAction.Fail)]
     public async Task ProcessWebhookAsync(Guid webhookId, CancellationToken ct)
     {
@@ -77,6 +81,14 @@ public sealed class CalendlySynchronizationJobs(
     [DisableConcurrentExecution(timeoutInSeconds: 900)]
     public async Task ReconcileAsync(CancellationToken ct)
     {
+        // A run queued by hand, or left over from before the token was removed, has nothing to
+        // ask Calendly with. Skipping is the correct outcome, not a failure to record and retry.
+        if (!options.Value.Configured)
+        {
+            logger.LogInformation("Calendly reconciliation skipped: no Calendly token is configured.");
+            return;
+        }
+
         var run = CalendlyReconciliationRun.Start(clock.UtcNow);
         db.CalendlyReconciliationRuns.Add(run);
         await db.SaveChangesAsync(ct);
