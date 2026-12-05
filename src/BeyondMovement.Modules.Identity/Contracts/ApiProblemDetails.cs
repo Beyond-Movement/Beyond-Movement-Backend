@@ -78,6 +78,9 @@ public static class ApiErrorCodes
     public const string InvitationExpired = "INVITATION_EXPIRED";
     public const string InvitationUsed = "INVITATION_USED";
     public const string InvitationRevoked = "INVITATION_REVOKED";
+
+    /// <summary>The invitation was saved but its email could not be sent; sending again is safe.</summary>
+    public const string InvitationEmailFailed = "INVITATION_EMAIL_FAILED";
     public const string RegistrationTokenInvalid = "REGISTRATION_TOKEN_INVALID";
     public const string GoogleEmailMismatch = "GOOGLE_EMAIL_MISMATCH";
     public const string EmailAlreadyRegistered = "EMAIL_ALREADY_REGISTERED";
@@ -95,7 +98,7 @@ public static class ApiErrorCodes
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, InvalidToken,
         InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
-        InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked,
+        InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
         ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid
     ];

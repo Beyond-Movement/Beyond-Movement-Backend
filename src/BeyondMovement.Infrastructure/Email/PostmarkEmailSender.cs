@@ -44,7 +44,21 @@ public sealed class PostmarkEmailSender(
         };
         request.Headers.Add(TokenHeader, _options.Postmark.ServerToken);
 
-        using var response = await http.SendAsync(request, ct);
+        HttpResponseMessage sent;
+        try
+        {
+            sent = await http.SendAsync(request, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            // Unreachable, or the client timeout fired. The caller's own cancellation is not a
+            // delivery failure and is left to propagate.
+            logger.LogError(ex, "Postmark could not be reached");
+            throw new EmailDeliveryException("Sending email failed: Postmark could not be reached.", ex);
+        }
+
+        using var response = sent;
 
         if (response.IsSuccessStatusCode)
         {
@@ -61,7 +75,7 @@ public sealed class PostmarkEmailSender(
             "Postmark rejected an email. Status {Status}. {Detail}",
             (int)response.StatusCode, detail);
 
-        throw new InvalidOperationException(
+        throw new EmailDeliveryException(
             $"Sending email failed: Postmark returned {(int)response.StatusCode}. {detail}");
     }
 

@@ -13,5 +13,15 @@ public sealed record EmailMessage(string To, string Subject, string HtmlBody, st
 /// </summary>
 public interface IEmailSender
 {
+    /// <exception cref="EmailDeliveryException">The provider could not accept the message.</exception>
     Task SendAsync(EmailMessage message, CancellationToken ct = default);
 }
+
+/// <summary>
+/// The email provider refused or could not be reached. Every transport throws this and nothing
+/// else for a failed send, so handlers can decide what a lost email means for their caller
+/// without knowing which provider is in use. Cancellation is not a delivery failure and still
+/// surfaces as <see cref="OperationCanceledException"/>.
+/// </summary>
+public sealed class EmailDeliveryException(string message, Exception? inner = null)
+    : Exception(message, inner);

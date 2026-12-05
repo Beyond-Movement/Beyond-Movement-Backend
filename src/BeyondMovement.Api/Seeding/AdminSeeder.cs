@@ -7,13 +7,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BeyondMovement.Api.Seeding;
 
+/// <summary>What <see cref="AdminSeeder.SeedAdminAsync"/> did.</summary>
+public enum AdminSeedOutcome
+{
+    Created,
+    AlreadyExists,
+    NotConfigured
+}
+
 /// <summary>
 /// There is no registration endpoint (BR-01), so without this there is no way to log in at all.
-/// Development only — production admins are created deliberately, not by a startup path.
+/// Runs on startup in Development only. A deployed environment creates its first Admin
+/// deliberately, with the one-off <c>seed-admin</c> command (<see cref="Operations.OperatorCommands"/>).
 /// </summary>
 public static class AdminSeeder
 {
-    public static async Task SeedAdminAsync(this IServiceProvider services, CancellationToken ct = default)
+    public static async Task<AdminSeedOutcome> SeedAdminAsync(this IServiceProvider services, CancellationToken ct = default)
     {
         using var scope = services.CreateScope();
         var provider = scope.ServiceProvider;
@@ -23,7 +32,7 @@ public static class AdminSeeder
         var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AdminSeeder));
 
         if (await db.Users.AnyAsync(u => u.Role == UserRole.Admin, ct))
-            return;
+            return AdminSeedOutcome.AlreadyExists;
 
         var email = configuration["Seed:AdminEmail"];
         var fullName = configuration["Seed:AdminFullName"];
@@ -34,7 +43,7 @@ public static class AdminSeeder
             logger.LogWarning(
                 "No admin user exists and Seed:AdminEmail / Seed:AdminPassword are not configured. " +
                 "Set them with: dotnet user-secrets set \"Seed:AdminPassword\" \"<value>\" --project src/BeyondMovement.Api");
-            return;
+            return AdminSeedOutcome.NotConfigured;
         }
 
         var hasher = provider.GetRequiredService<IPasswordHasher<User>>();
@@ -56,6 +65,8 @@ public static class AdminSeeder
         logger.LogInformation(
             "Seeded the initial Admin user {UserId} in time zone {TimeZone}",
             admin.Id, admin.TimeZone);
+
+        return AdminSeedOutcome.Created;
     }
 
     /// <summary>

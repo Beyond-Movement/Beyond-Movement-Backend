@@ -183,7 +183,7 @@ about a minute.
 ```bash
 curl -s -X POST http://localhost:5229/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"lillysynchro@gmail.com","password":"<your Seed:AdminPassword>"}'
+  -d '{"email":"beyondmovementbyn@gmail.com","password":"<your Seed:AdminPassword>"}'
 ```
 
 **2. Invite an athlete** (any address — nothing is actually sent):
@@ -349,8 +349,10 @@ Email: sending over SMTP to localhost:1025. With the default development setup t
 Mailpit — open http://localhost:8025 to read it.
 ```
 
-If Mailpit is not running the API falls back to printing emails to its own console, and says
-so. Nothing breaks either way.
+With no email settings at all, Development falls back to printing emails to the API's own
+console, and says so. If SMTP *is* configured but Mailpit is not running, the send fails: forgot
+password still answers 200 (it always does), and creating an invitation answers
+`502 INVITATION_EMAIL_FAILED` - start Mailpit and send it again.
 
 ### Google sign-in
 
@@ -361,13 +363,20 @@ The app performs the native sign-in and posts the resulting **ID token** to
 Google sign-in **authenticates, it never registers** (BR-01). An unknown Google account
 returns `403 INVITATION_REQUIRED` — show "ask your coach", never a sign-up prompt.
 
-### Reset deep link
+### Reset link
+
+The password-reset email links into the PWA, which opens on any device:
 
 ```
-beyondmovement://reset-password?token=<url-encoded token>
+https://app.beyondmovementbyn.com/reset-password?token=<url-encoded token>
 ```
 
 URL-decode the token before posting it to `/auth/reset-password`. Single use, one hour.
+
+It comes from `App:PasswordResetUrlTemplate`. Development points it at the local PWA,
+`http://localhost:8080/reset-password?token={token}`, so a link opened from Mailpit lands in
+`flutter run -d chrome --web-port 8080`. The native apps receive the same https link; it opens the
+PWA in the browser until they register it as an App Link / Universal Link.
 
 ---
 
@@ -379,32 +388,42 @@ reading handler code. Every message carries an HTML body and a plain-text body �
 that refuse HTML must still show the code, and a message with no text part scores worse
 with spam filters.
 
-The API picks a transport at startup, in this order: **Postmark**, then **SMTP** (Mailpit
-locally), then the **console**. Development needs none of the steps below — Mailpit already
-covers it. Postmark is for staging and production, where mail must reach a real person.
+The API picks a transport at startup, in this order: **Postmark**, then **SMTP**, then the
+**console**. Development needs none of the steps below — Mailpit already covers it. Outside
+Development the console is not allowed: with neither Postmark nor SMTP configured the API
+**refuses to start**, because the console would write invitation codes and reset links into the
+logs.
 
-To send for real:
+**Production uses Amazon SES over SMTP** (region `ap-south-1`):
 
-**1. Create a Postmark account** and verify a sending domain — add the DKIM and Return-Path
-DNS records Postmark gives you. Unverified domains are rejected, and mail that skips SPF and
-DKIM lands in spam, which for an invitation means the athlete never joins (BR-01).
+- Identity: the domain `beyondmovementbyn.com`, verified with Easy DKIM (three CNAME records at
+  the DNS host). The domain's existing DMARC record passes on DKIM alignment.
+- Sender: `noreply@beyondmovementbyn.com`, replies to the coach's monitored inbox.
+- Credentials: a send-only IAM user (`beyond-movement-ses-smtp`, allowed `ses:SendRawEmail` only
+  as the noreply address). Its SES SMTP username and password live in Secrets Manager as
+  `beyond-movement/production/ses-smtp-credentials` (JSON keys `username`, `password`).
+- Bounces and complaints: the account-level suppression list is on, and the configuration set
+  `beyond-movement-transactional` (the domain's default) publishes Bounce, Complaint and Reject
+  events to the SNS topic `beyond-movement-ses-feedback`, which emails the coach's inbox.
+- A new SES account starts in the sandbox (verified recipients only, 200 a day). Production
+  access is requested once per account and region.
 
-**2. Configure it.** The token is a secret and belongs in user secrets, never a file:
+The task definition carries:
 
-```bash
-dotnet user-secrets set "Email:Postmark:ServerToken" "<server token>" --project src/BeyondMovement.Api
-dotnet user-secrets set "Email:FromAddress" "no-reply@yourdomain.com" --project src/BeyondMovement.Api
-```
+| Setting | Value |
+|---|---|
+| `Email__Smtp__Host` / `__Port` / `__UseSsl` | `email-smtp.ap-south-1.amazonaws.com` / `587` / `true` (STARTTLS) |
+| `Email__Smtp__Username` / `__Password` | secrets: `...ses-smtp-credentials:username::` / `:password::` |
+| `Email__FromAddress` / `Email__FromName` | `noreply@beyondmovementbyn.com` / `Beyond Movement` |
+| `Email__ReplyToAddress` | the coach's monitored inbox |
 
-`Email:FromName` and `Email:Postmark:MessageStream` are non-secret and already in
-`appsettings.json`. Keep the stream as `outbound` — Postmark separates transactional from
-broadcast mail, and sending invitations on a broadcast stream harms deliverability for both.
+When a send fails, forgot password still answers 200 — an error only for real accounts would
+reveal which addresses exist — and the failure is logged. Creating or resending an invitation
+answers `502 INVITATION_EMAIL_FAILED`; the invitation is saved, and sending again to the same
+address replaces its code.
 
-In deployment these arrive as `Email__Postmark__ServerToken` and `Email__FromAddress`.
-
-**3. Restart.** The startup warning disappears and mail goes out through Postmark. A refused
-send throws with Postmark's own reason attached — an unconfirmed sender signature is the
-usual first-time cause.
+Postmark remains supported (`Email__Postmark__ServerToken` + `Email__FromAddress`) and wins over
+SMTP when both are set.
 
 ### Sending real email from a local machine, via Gmail
 
@@ -567,6 +586,69 @@ The Hangfire recurring job `session-note-attachment-cleanup` runs every 30 minut
 images whose note was deleted, then deletes their rows. It always deletes the object before the
 row, so a failed S3 delete is simply retried on the next run. The bucket's lifecycle rule that
 aborts incomplete multipart uploads after 1 day is only a secondary safety net.
+
+---
+
+## Deploying to production
+
+A push to `main` runs `.github/workflows/deploy-production.yml`: build, test, push the arm64 image
+to ECR, register a new task definition revision, **migrate the database**, then switch the ECS
+service (`beyond-movement-production` / `beyond-movement-api-service`, ap-south-1) to it.
+
+### Database changes are a deploy step, never a startup step
+
+The same image runs one-off commands. ECS appends the task's command to the image's entrypoint:
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `migrate` | Applies every pending migration; a no-op when up to date | 0, or 1 on any failure |
+| `seed-admin` | Creates the first Admin from `Seed__AdminEmail`, `Seed__AdminPassword` (and optional `Seed__AdminFullName`, `Seed__AdminTimeZone`). Does nothing if an Admin exists | 0, or 1 when there is no Admin and nothing to create one from |
+
+The workflow runs `migrate` as a one-off Fargate task from the new task definition, with the
+service's own network configuration, waits for it, and stops the deploy on a non-zero exit, so the
+running version keeps serving. Logs are in CloudWatch, `/ecs/beyond-movement-api`.
+
+The deploy role (`BeyondMovementGitHubDeployRole`) therefore needs, beyond pushing to ECR and
+updating the service: `ecs:RunTask`, `ecs:DescribeTasks`, and `iam:PassRole` on **both**
+`ecsTaskExecutionRole` and `BeyondMovementECSTaskRole`.
+
+### The first Admin (once per environment)
+
+Run `seed-admin` once with the Admin's details given to that task only; never leave a password on
+the service. With the AWS CLI, using the current task definition and the service's network:
+
+```bash
+NETWORK=$(aws ecs describe-services --cluster beyond-movement-production \
+  --services beyond-movement-api-service --query 'services[0].networkConfiguration' --output json)
+aws ecs run-task --cluster beyond-movement-production --launch-type FARGATE \
+  --task-definition beyond-movement-api --network-configuration "$NETWORK" \
+  --overrides '{"containerOverrides":[{"name":"beyond-movement-api","command":["seed-admin"],
+    "environment":[{"name":"Jobs__Enabled","value":"false"},
+                   {"name":"Seed__AdminEmail","value":"<admin email>"},
+                   {"name":"Seed__AdminPassword","value":"<temporary password>"}]}]}'
+```
+
+Overrides are recorded in the task's metadata, so treat that password as temporary: sign in and
+change it straight away (Profile → Change Password), or sign in with Google - an account with the
+same verified email links to it.
+
+### Settings the service needs
+
+Secrets (Secrets Manager, via the task definition's `secrets`): `ConnectionStrings__Postgres`,
+`Jwt__SigningKey`, and `Email__Smtp__Username` / `Email__Smtp__Password` (SES SMTP credentials).
+
+| Setting | Production value |
+|---|---|
+| `Cors__AllowedOrigins__0` | `https://app.beyondmovementbyn.com` |
+| `ForwardedHeaders__KnownNetworks__0` / `__1` | The API Gateway VPC link subnets (`10.0.128.0/20`, `10.0.144.0/20`) |
+| `Storage__S3__BucketName` / `Storage__S3__Region` | `beyond-movement-files-745059801486-ap-south-1-an` / `ap-south-1` |
+| `Email__Smtp__Host` / `__Port` / `__UseSsl` | `email-smtp.ap-south-1.amazonaws.com` / `587` / `true` — see "Sending real email" |
+| `Email__FromAddress`, `Email__FromName`, `Email__ReplyToAddress` | `noreply@beyondmovementbyn.com`, `Beyond Movement`, the coach's inbox |
+| `Email__LogoUrl` | `https://api.beyondmovementbyn.com/brand/logo.png` |
+| `Payments__InstaPay__*`, `Calendly__*` | See `.env.example` |
+
+`App__PasswordResetUrlTemplate` already defaults to the PWA link in `appsettings.json`. The full
+list, with what each one does, is `.env.example`.
 
 ---
 

@@ -94,12 +94,15 @@ public static class InvitationEndpoints
             "The backend generates the code and emails it directly to the address — the response " +
             "never contains it, so the Admin cannot pass it on by another route. Re-inviting an " +
             "address that already has a pending invitation replaces the old code rather than " +
-            "creating a second one. Returns 409 EMAIL_ALREADY_REGISTERED if an account exists.")
+            "creating a second one. Returns 409 EMAIL_ALREADY_REGISTERED if an account exists, and " +
+            "502 INVITATION_EMAIL_FAILED if the invitation was saved but the email could not be sent " +
+            "(sending again to the same address is safe and replaces the code).")
         .Produces<InvitationResponse>(StatusCodes.Status201Created)
         .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
         .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
         .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
-        .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
+        .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
+        .Produces<ApiProblemDetails>(StatusCodes.Status502BadGateway, ProblemJson);
 
     private static void MapList(RouteGroupBuilder group) =>
         group.MapGet(string.Empty, async (
@@ -136,11 +139,13 @@ public static class InvitationEndpoints
         })
         .WithName("ResendInvitation")
         .WithSummary("Issue a fresh code and email it again.")
-        .WithDescription("The previous code stops working immediately, so only one code is ever live.")
+        .WithDescription("The previous code stops working immediately, so only one code is ever live. " +
+            "Returns 502 INVITATION_EMAIL_FAILED if the new code could not be emailed; resending again is safe.")
         .Produces<InvitationResponse>()
         .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
         .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
-        .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
+        .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+        .Produces<ApiProblemDetails>(StatusCodes.Status502BadGateway, ProblemJson);
 
     private static void MapRevoke(RouteGroupBuilder group) =>
         group.MapDelete("/{id:guid}", async (

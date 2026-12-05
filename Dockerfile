@@ -24,8 +24,10 @@ COPY Directory.Build.props ./
 COPY src/BeyondMovement.Api/BeyondMovement.Api.csproj                         src/BeyondMovement.Api/
 COPY src/BeyondMovement.Infrastructure/BeyondMovement.Infrastructure.csproj   src/BeyondMovement.Infrastructure/
 COPY src/BeyondMovement.Modules.Athletes/BeyondMovement.Modules.Athletes.csproj src/BeyondMovement.Modules.Athletes/
+COPY src/BeyondMovement.Modules.Finance/BeyondMovement.Modules.Finance.csproj src/BeyondMovement.Modules.Finance/
 COPY src/BeyondMovement.Modules.Identity/BeyondMovement.Modules.Identity.csproj src/BeyondMovement.Modules.Identity/
 COPY src/BeyondMovement.Modules.Packages/BeyondMovement.Modules.Packages.csproj src/BeyondMovement.Modules.Packages/
+COPY src/BeyondMovement.Modules.Scheduling/BeyondMovement.Modules.Scheduling.csproj src/BeyondMovement.Modules.Scheduling/
 COPY src/BeyondMovement.SharedKernel/BeyondMovement.SharedKernel.csproj       src/BeyondMovement.SharedKernel/
 
 RUN dotnet restore src/BeyondMovement.Api/BeyondMovement.Api.csproj
@@ -45,6 +47,12 @@ RUN dotnet publish src/BeyondMovement.Api/BeyondMovement.Api.csproj \
 # image. Smaller, and a smaller attack surface.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
+
+USER root
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
 
 # The .NET images define APP_UID as a pre-created non-root user. Running as root
 # in a container is a habit worth not having.

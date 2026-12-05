@@ -11,6 +11,7 @@ using BeyondMovement.Modules.Packages.Persistence;
 using BeyondMovement.Api.Middleware;
 using BeyondMovement.Modules.Identity.Features.AccountStatus;
 using BeyondMovement.Api.OpenApi;
+using BeyondMovement.Api.Operations;
 using BeyondMovement.Modules.Athletes.Persistence;
 using BeyondMovement.Modules.Identity.Features.Invitations;
 using BeyondMovement.Modules.Identity.Features.Register;
@@ -69,6 +70,10 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 
 // Modules depend on their own DbContext abstraction, never on AppDbContext directly.
+// Behind API Gateway every request arrives from its VPC link; this recovers the caller's
+// address from X-Forwarded-For for the trusted networks only (ForwardedHeaders:KnownNetworks).
+builder.Services.AddClientAddress();
+
 builder.Services.AddScoped<IIdentityDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
 builder.Services.AddSingleton<IClock, SystemClock>();
@@ -100,14 +105,23 @@ builder.Services.AddSingleton<ITokenService, TokenService>();
 builder.Services.AddSingleton<IGoogleTokenValidator, GoogleTokenValidator>();
 
 // --- email ---------------------------------------------------------------
-builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+// Outside Development a real transport is required. The console fallback writes invitation codes
+// and reset links into the logs, which in a deployment means CloudWatch, not a developer's terminal.
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .Validate<IHostEnvironment>((o, env) => env.IsDevelopment() || o.PostmarkConfigured || o.SmtpConfigured,
+        "No email transport is configured. Outside Development set Email__FromAddress plus either " +
+        "Email__Smtp__Host (with Port, UseSsl, Username, Password - e.g. Amazon SES) or " +
+        "Email__Postmark__ServerToken. Without one, invitation codes and reset links would be " +
+        "written to the logs instead of sent.")
+    .ValidateOnStart();
 builder.Services.Configure<EmailBrandingOptions>(
     builder.Configuration.GetSection(EmailBrandingOptions.SectionName));
 
 var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new();
 
-// Postmark first, then a local SMTP catcher, then the console. Each step down is a step
-// further from a real inbox, and the app says at startup which one it landed on.
+// Postmark first, then SMTP (Amazon SES in production, a mail catcher locally), then the console,
+// which only Development may reach (validated above). The app says at startup which one it chose.
 if (emailOptions.PostmarkConfigured)
 {
     // Typed client: pooled connections and a sane timeout, rather than a new socket per email.
@@ -132,8 +146,9 @@ else if (emailOptions.SmtpConfigured)
 }
 else
 {
-    // A fresh clone has no email account, so fall back rather than fail. Codes are then read
-    // from the API console - the README says so, and this warning repeats it at run time.
+    // A fresh clone has no email account, so Development falls back rather than fails. Codes are
+    // then read from the API console - the README says so, and this warning repeats it at run
+    // time. Any other environment refuses to start before this sender is ever used.
     builder.Services.AddScoped<IEmailSender, ConsoleEmailSender>();
 
     Console.WriteLine(
@@ -326,13 +341,34 @@ builder.Services.AddExceptionHandler<JsonExceptionHandler>();
 
 var app = builder.Build();
 
+// One-off deploy commands (`migrate`, `seed-admin`) run from this same image, do their job and
+// exit. They run before anything below can touch the database or start the web server.
+if (OperatorCommands.Find(args) is { } operatorCommand)
+{
+    Environment.ExitCode = await OperatorCommands.RunAsync(operatorCommand, app.Services);
+    return;
+}
+
 var recurringJobs = app.Services.GetService<IRecurringJobManager>();
 if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not null)
 {
-    recurringJobs.AddOrUpdate<CalendlySynchronizationJobs>(
-        "calendly-reconciliation",
-        job => job.ReconcileAsync(CancellationToken.None),
-        $"*/{Math.Clamp(builder.Configuration.GetValue("Calendly:ReconciliationMinutes", 15), 5, 60)} * * * *");
+    // Only with a Calendly token. Without one every run would fail, log an error and retry, around
+    // the clock. Hangfire keeps recurring jobs in the database, so an earlier registration is
+    // removed explicitly rather than merely not re-added.
+    if (app.Services.GetRequiredService<IOptions<CalendlyOptions>>().Value.Configured)
+    {
+        recurringJobs.AddOrUpdate<CalendlySynchronizationJobs>(
+            CalendlySynchronizationJobs.ReconciliationJobId,
+            job => job.ReconcileAsync(CancellationToken.None),
+            $"*/{Math.Clamp(builder.Configuration.GetValue("Calendly:ReconciliationMinutes", 15), 5, 60)} * * * *");
+    }
+    else
+    {
+        recurringJobs.RemoveIfExists(CalendlySynchronizationJobs.ReconciliationJobId);
+        app.Logger.LogWarning(
+            "Calendly is not configured (Calendly__ApiToken is empty): booking sync is off and " +
+            "booking endpoints answer CALENDLY_UNAVAILABLE.");
+    }
 
     // Abandoned uploads and deleted notes' images: objects first, rows second, every 30 minutes.
     recurringJobs.AddOrUpdate<SessionNoteAttachmentCleanupJob>(
@@ -342,6 +378,10 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
 }
 
 // --- pipeline ------------------------------------------------------------
+// First, so request logging, the rate limiter and everything after see the caller's real
+// address rather than API Gateway's. See ClientAddress for what is trusted and why.
+app.UseForwardedHeaders();
+
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
 
