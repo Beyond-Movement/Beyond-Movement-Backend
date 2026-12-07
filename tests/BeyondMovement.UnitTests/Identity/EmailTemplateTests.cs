@@ -87,9 +87,18 @@ public class EmailTemplateTests
 
         Assert.DoesNotContain("<img", message.HtmlBody);
         Assert.Contains("Beyond Movement", message.HtmlBody);
+    }
 
-        // An external stylesheet is stripped by every mail client, so nothing may depend on one.
-        Assert.DoesNotContain("<link", message.HtmlBody);
+    [Fact]
+    public void Brand_fonts_in_the_invitation_always_fall_back_to_a_system_font()
+    {
+        var message = EmailTemplates.Invitation("a@example.com", "CODE1-CODE2", Expiry);
+
+        // The invitation links Nanno's brand fonts, which only Apple Mail loads. Every other
+        // client strips the stylesheet, so each font stack must end in a font they all have.
+        Assert.Contains("'MuseoModerno',Arial,sans-serif", message.HtmlBody);
+        Assert.Contains("'Quicksand',Arial,sans-serif", message.HtmlBody);
+        Assert.DoesNotContain("<link", EmailTemplates.PasswordReset("a@example.com", "beyondmovement://x", 1).HtmlBody);
     }
 
     [Fact]
@@ -103,8 +112,8 @@ public class EmailTemplateTests
 
         // Explicit width and height stop Outlook reflowing the masthead before the image loads,
         // and alt text carries the brand when images are switched off.
-        Assert.Contains("width=\"104\"", message.HtmlBody);
-        Assert.Contains("height=\"104\"", message.HtmlBody);
+        Assert.Contains("width=\"120\"", message.HtmlBody);
+        Assert.Contains("height=\"120\"", message.HtmlBody);
         Assert.Contains("alt=\"Beyond Movement\"", message.HtmlBody);
     }
 
@@ -121,14 +130,27 @@ public class EmailTemplateTests
     }
 
     [Fact]
-    public void The_invitation_carries_no_links_at_all()
+    public void Without_an_app_address_the_invitation_links_to_no_app()
     {
         var message = EmailTemplates.Invitation("a@example.com", "CODE1-CODE2", Expiry);
 
-        // The code is what the athlete needs. A link to a domain that does not resolve reads
-        // as broken, and any link at all raises the spam score of a message like this.
-        Assert.DoesNotContain("<a href", message.HtmlBody);
+        // A link to an app address that is not configured reads as broken.
+        Assert.DoesNotContain("Open the app</a>", message.HtmlBody);
         Assert.DoesNotContain("http", message.TextBody);
+    }
+
+    [Fact]
+    public void With_an_app_address_the_invitation_opens_the_app()
+    {
+        var message = EmailTemplates.Invitation("a@example.com", "CODE1-CODE2", Expiry,
+            branding: new EmailBranding(AppUrl: "https://app.beyondmovementbyn.com/"));
+
+        // The app is a website: the athlete taps the button, then "Enter invitation code".
+        const string link = "https://app.beyondmovementbyn.com";
+        Assert.Contains($"href=\"{link}\"", message.HtmlBody);
+        Assert.Contains(link, message.TextBody);
+        Assert.Contains("Tap <strong>Open the app</strong> below.", message.HtmlBody);
+        Assert.DoesNotContain("Download", message.HtmlBody);
     }
 
     [Fact]

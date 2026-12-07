@@ -27,6 +27,19 @@ public static class EmailTemplates
 
     private const int LogoPixels = 104;
 
+    // The invitation is Nanno's own design, a standalone page rather than the shared wrapper:
+    // her palette, brand fonts (Apple Mail loads them; Gmail and Outlook fall back to Arial),
+    // her sign-off, and a reply-to footer instead of "do not reply".
+    private const string InviteBlue = "#3e4da1";
+    private const string InviteSky = "#d5effa";
+    private const string InviteCanvas = "#eef6fb";
+    private const string InviteYellow = "#fdf6b0";
+    private const string InvitePink = "#d55cd5";
+    private const string InviteMuted = "#6b70a0";
+    private const int InviteLogoPixels = 120;
+    private const string HeadingFont = "'MuseoModerno',Arial,sans-serif";
+    private const string BodyFont = "'Quicksand',Arial,sans-serif";
+
     public static EmailMessage Invitation(
         string to,
         string code,
@@ -38,82 +51,163 @@ public static class EmailTemplates
 
         var subject = isResend
             ? "Your new Beyond Movement invitation code"
-            : "You're invited to Beyond Movement";
-
-        var opening = isResend
-            ? "Here is your new code. Any code you received earlier no longer works."
-            : "Focus, pressure, recovery, confidence &mdash; the work that happens between sessions. Your seat is reserved with the code below.";
-
+            : "Welcome to Beyond Movement";
+        var preheader = isResend
+            ? "Your new invitation code is inside. Any earlier code no longer works."
+            : "Your mental journey starts here. Your invitation code is inside.";
         var expiry = expiresAtUtc.ToString("d MMMM yyyy");
 
-        var preheader = isResend
-            ? "Your new Beyond Movement invitation code is inside."
-            : "Your coach has invited you to Beyond Movement. One code, one tap, and your mental training starts.";
+        // The app is a website now: with its address configured the first step and the button
+        // open it, on the sign-in screen where "Enter invitation code" is step 2. Without one
+        // there is nothing truthful to link to.
+        var appLink = string.IsNullOrWhiteSpace(branding.AppUrl)
+            ? null
+            : branding.AppUrl.TrimEnd('/');
+        var firstStep = appLink is null
+            ? "Open the <strong>Beyond Movement</strong> app."
+            : "Tap <strong>Open the app</strong> below.";
 
-        var content = $$"""
-              <tr>
-                <td class="px" style="padding:44px 40px 0 40px;">
-                  <h1 class="h1" style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:38px;line-height:42px;mso-line-height-rule:exactly;letter-spacing:-1px;color:{{Ink}};font-weight:bold;">You're invited.</h1>
-                  <p style="margin:20px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;mso-line-height-rule:exactly;color:{{Body}};">{{opening}}</p>
-                </td>
-              </tr>
+        var resendNote = isResend
+            ? $"""<p class="body" style="margin:18px 0 0;font-family:{BodyFont};font-weight:700;font-size:16px;line-height:1.6;color:{InvitePink};">Here is your new code. Any code you received earlier no longer works.</p>"""
+            : string.Empty;
 
-              <tr>
-                <td class="px" style="padding:32px 40px 0 40px;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;">
-                    <tr>
-                      <td style="background-color:#ffffff;border:2px solid {{Brand}};padding:22px 24px;">
-                        <p style="margin:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:14px;mso-line-height-rule:exactly;letter-spacing:3px;text-transform:uppercase;color:{{Brand}};font-weight:bold;">Invitation code</p>
-                        <p class="code" style="margin:0;font-family:'Courier New',Courier,monospace;font-size:32px;line-height:36px;mso-line-height-rule:exactly;letter-spacing:6px;color:{{Brand}};font-weight:bold;">{{Encode(code)}}</p>
-                      </td>
-                    </tr>
-                  </table>
-                  <p style="margin:12px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:{{Muted}};">Works once &middot; Expires <strong style="color:{{Ink}};">{{Encode(expiry)}}</strong></p>
-                </td>
-              </tr>
+        var masthead = string.IsNullOrWhiteSpace(branding.LogoUrl)
+            ? $"""<p class="heading" style="margin:0;font-family:{HeadingFont};font-weight:800;font-size:30px;color:{InviteBlue};">Beyond Movement</p>"""
+            : $"""<img src="{Encode(branding.LogoUrl)}" width="{InviteLogoPixels}" height="{InviteLogoPixels}" alt="Beyond Movement" style="width:{InviteLogoPixels}px;height:{InviteLogoPixels}px;">""";
 
-              <tr>
-                <td class="px" style="padding:44px 40px 0 40px;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;border-top:2px solid {{Ink}};">
-                    {{Step("01", "Open the Beyond Movement app on your phone.")}}
-                    {{Divider()}}
-                    {{Step("02", "Choose <strong>Enter invitation code</strong>.")}}
-                    {{Divider()}}
-                    {{Step("03", "Type the code above and finish setting up your profile.")}}
-                    <tr><td colspan="2" style="border-top:2px solid {{Ink}};font-size:0;line-height:0;">&nbsp;</td></tr>
-                  </table>
-                </td>
-              </tr>
-
-              <tr>
-                <td class="px" style="padding:36px 40px 40px 40px;">
-                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;">
-                    <tr>
-                      <td style="background-color:{{Canvas}};padding:18px 20px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:{{Body}};">Not expecting this? Ignore the email &mdash; no account exists until the code is used.</td>
-                    </tr>
-                  </table>
-                </td>
-              </tr>
+        var button = appLink is null ? string.Empty : $$"""
+              <tr><td align="center" style="padding:30px 44px 0;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr><td align="center" style="background:{{InviteBlue}};border-radius:999px;">
+                    <a href="{{Encode(appLink)}}" style="display:inline-block;padding:16px 34px;font-family:{{BodyFont}};font-weight:700;font-size:17px;color:{{InviteYellow}};text-decoration:none;">Open the app</a>
+                  </td></tr>
+                </table>
+              </td></tr>
             """;
 
+        var address = string.IsNullOrWhiteSpace(branding.PostalAddress)
+            ? string.Empty
+            : $"<br>{Encode(branding.PostalAddress)}";
+
+        var html = $$"""
+            <!DOCTYPE html>
+            <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="x-apple-disable-message-reformatting">
+            <meta name="color-scheme" content="light">
+            <meta name="supported-color-schemes" content="light">
+            <title>{{Encode(subject)}}</title>
+            <link href="https://fonts.googleapis.com/css2?family=MuseoModerno:wght@800&family=Quicksand:wght@500;700&display=swap" rel="stylesheet">
+            <style>
+              body { margin:0; padding:0; background:{{InviteCanvas}}; }
+              table { border-collapse:collapse; }
+              img { border:0; display:block; }
+              a { color:{{InviteBlue}}; }
+              @media (max-width:620px) {
+                .container { width:100% !important; }
+                .pad { padding-left:24px !important; padding-right:24px !important; }
+                .h1 { font-size:30px !important; }
+                .code { font-size:30px !important; letter-spacing:2px !important; }
+              }
+            </style>
+            </head>
+            <body style="margin:0;padding:0;background:{{InviteCanvas}};">
+            <div style="display:none;max-height:0;overflow:hidden;">{{Encode(preheader)}}</div>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{InviteCanvas}};">
+            <tr><td align="center" style="padding:24px 12px;">
+
+            <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" style="width:600px;background:#ffffff;border-radius:16px;overflow:hidden;">
+
+              <tr><td align="center" style="background:{{InviteSky}};padding:36px 40px;">
+                {{masthead}}
+                <p class="body" style="margin:14px 0 0;font-family:{{BodyFont}};font-weight:700;font-size:13px;letter-spacing:3px;color:{{InviteBlue}};">MENTAL PERFORMANCE COACHING</p>
+              </td></tr>
+
+              <tr><td class="pad" style="padding:40px 44px 0;">
+                <h1 class="heading h1" style="margin:0;font-family:{{HeadingFont}};font-weight:800;font-size:36px;line-height:1.15;color:{{InviteBlue}};">Welcome to the team &#128155;</h1>
+                {{resendNote}}
+                <p class="body" style="margin:18px 0 0;font-family:{{BodyFont}};font-weight:500;font-size:17px;line-height:1.65;color:{{InviteBlue}};">The person, the mind: everything beyond the physical that makes an athlete whole. <strong>Beyond Movement</strong> is all that happens beyond the court, beyond any form of movement.</p>
+                <p class="heading" style="margin:18px 0 0;font-family:{{HeadingFont}};font-weight:800;font-size:24px;line-height:1.2;color:{{InviteBlue}};">Your mental journey starts here.</p>
+              </td></tr>
+
+              <tr><td class="pad" style="padding:30px 44px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{InviteYellow}};border-radius:18px;">
+                  <tr><td align="center" style="padding:22px 20px;">
+                    <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:700;font-size:13px;letter-spacing:3px;color:{{InvitePink}};">YOUR INVITATION CODE</p>
+                    <p class="body code" style="margin:6px 0 0;font-family:{{BodyFont}};font-weight:700;font-size:38px;letter-spacing:4px;color:{{InviteBlue}};">{{Encode(code)}}</p>
+                  </td></tr>
+                </table>
+                <p class="body" style="margin:10px 0 0;text-align:center;font-family:{{BodyFont}};font-weight:500;font-size:14px;color:{{InviteMuted}};">Works once &middot; Expires {{Encode(expiry)}}</p>
+              </td></tr>
+
+              <tr><td class="pad" style="padding:34px 44px 0;">
+                <h2 class="heading" style="margin:0 0 14px;font-family:{{HeadingFont}};font-weight:800;font-size:24px;color:{{InviteBlue}};">Getting started</h2>
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  {{InviteStep("1", firstStep)}}
+                  <tr><td colspan="2" height="14" style="height:14px;line-height:14px;font-size:0;">&nbsp;</td></tr>
+                  {{InviteStep("2", "Tap <strong>Enter invitation code</strong>.")}}
+                  <tr><td colspan="2" height="14" style="height:14px;line-height:14px;font-size:0;">&nbsp;</td></tr>
+                  {{InviteStep("3", "Type your code and set up your profile.")}}
+                </table>
+              </td></tr>
+            {{button}}
+              <tr><td class="pad" style="padding:30px 44px 36px;">
+                <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:500;font-size:16px;line-height:1.6;color:{{InviteBlue}};">I can't wait to start this journey with you. See you in our first session!</p>
+                <p class="heading" style="margin:10px 0 0;font-family:{{HeadingFont}};font-weight:800;font-size:22px;color:{{InviteBlue}};">Nanno</p>
+              </td></tr>
+
+              <tr><td align="center" style="background:{{InviteBlue}};padding:22px 20px;">
+                <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:500;font-size:13px;line-height:1.6;color:{{InviteSky}};">
+                  <a href="https://www.instagram.com/beyondmovementbyn" style="color:{{InviteSky}};text-decoration:none;">@beyondmovementbyn</a> &middot; Questions? Just reply to this email.{{address}}
+                </p>
+              </td></tr>
+
+            </table>
+            </td></tr>
+            </table>
+            </body>
+            </html>
+            """;
+
+        var textFirstStep = appLink is null
+            ? "1. Open the Beyond Movement app."
+            : $"1. Open the app: {appLink}";
         var text = $"""
-            {(isResend
-                ? "Here is your new code. Any code you received earlier no longer works."
-                : "Your coach has invited you to join Beyond Movement.")}
+            BEYOND MOVEMENT - Mental performance coaching
+
+            Welcome to the team!
+            {(isResend ? "\nHere is your new code. Any code you received earlier no longer works.\n" : string.Empty)}
+            The person, the mind: everything beyond the physical that makes an athlete whole. Beyond Movement is all that happens beyond the court, beyond any form of movement.
+
+            Your mental journey starts here.
 
             Your invitation code: {code}
-
             Works once. Expires {expiry}.
 
-            1. Open the Beyond Movement app on your phone.
-            2. Choose "Enter invitation code".
-            3. Type the code above and finish setting up your profile.
+            Getting started
+            {textFirstStep}
+            2. Tap "Enter invitation code".
+            3. Type your code and set up your profile.
 
-            Not expecting this? Ignore this email - no account exists until the code is used.
+            I can't wait to start this journey with you. See you in our first session!
+            Nanno
+
+            --
+            @beyondmovementbyn on Instagram. Questions? Just reply to this email.{(string.IsNullOrWhiteSpace(branding.PostalAddress) ? string.Empty : "\n" + branding.PostalAddress)}
             """;
 
-        return new EmailMessage(to, subject, Wrap(preheader, content, branding), WrapText(text, branding));
+        return new EmailMessage(to, subject, html, text);
     }
+
+    private static string InviteStep(string number, string text) => $"""
+                  <tr>
+                    <td width="38" height="38" align="center" style="width:38px;height:38px;background:{InvitePink};border-radius:19px;font-family:{BodyFont};font-weight:700;font-size:18px;color:#ffffff;">{number}</td>
+                    <td class="body" style="padding:0 0 0 16px;font-family:{BodyFont};font-weight:500;font-size:17px;color:{InviteBlue};">{text}</td>
+                  </tr>
+        """;
 
     public static EmailMessage PasswordReset(
         string to, string link, int lifetimeHours, EmailBranding? branding = null)
