@@ -90,7 +90,7 @@ public static class EmailTemplates
         var installTips = appLink is null ? string.Empty : $$"""
               <tr><td class="pad" style="padding:30px 44px 0;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{InviteCanvas}};border-radius:18px;">
-                  <tr><td style="padding:20px 22px;">
+                  <tr><td align="center" style="padding:20px 22px;text-align:center;">
                     <p class="body" style="margin:0 0 10px;font-family:{{BodyFont}};font-weight:700;font-size:13px;letter-spacing:3px;color:{{InvitePink}};">KEEP THE APP ON YOUR PHONE</p>
                     <p class="body" style="margin:0 0 8px;font-family:{{BodyFont}};font-weight:500;font-size:15px;line-height:1.55;color:{{InviteBlue}};"><strong>iPhone:</strong> open the link in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
                     <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:500;font-size:15px;line-height:1.55;color:{{InviteBlue}};"><strong>Android:</strong> open the link in Chrome, tap the <strong>&#8942;</strong> menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p>
