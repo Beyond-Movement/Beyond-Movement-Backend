@@ -7,7 +7,8 @@ namespace BeyondMovement.Modules.Identity.Services;
 /// </summary>
 public sealed record EmailBranding(
     string? LogoUrl = null,
-    string? PostalAddress = null)
+    string? PostalAddress = null,
+    string? AppUrl = null)
 {
     public static readonly EmailBranding None = new();
 }
@@ -34,5 +35,11 @@ public sealed class EmailBrandingOptions
     /// </summary>
     public string? PostalAddress { get; set; }
 
-    public EmailBranding ToBranding() => new(LogoUrl, PostalAddress);
+    /// <summary>
+    /// Public address of the athlete app (the PWA), for example https://app.beyondmovementbyn.com.
+    /// The invitation links to its invitation screen; left empty, the invitation carries no link.
+    /// </summary>
+    public string? AppUrl { get; set; }
+
+    public EmailBranding ToBranding() => new(LogoUrl, PostalAddress, AppUrl);
 }
