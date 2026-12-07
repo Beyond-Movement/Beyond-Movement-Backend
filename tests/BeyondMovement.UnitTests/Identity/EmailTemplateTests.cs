@@ -151,6 +151,13 @@ public class EmailTemplateTests
         Assert.Contains(link, message.TextBody);
         Assert.Contains("Tap <strong>Open the app</strong> below.", message.HtmlBody);
         Assert.DoesNotContain("Download", message.HtmlBody);
+
+        // Installing comes from the browser, so both phones are told where to find it.
+        foreach (var body in new[] { message.HtmlBody, message.TextBody })
+        {
+            Assert.Contains("Add to Home Screen", body);
+            Assert.Contains("Install app", body);
+        }
     }
 
     [Fact]
