@@ -2324,16 +2324,24 @@ paths:
     post:
       tags:
       - Scheduling
-      summary: Queue a reconciliation of this API's sessions against Calendly.
-      description: 'An Admin-only operational escape hatch for a missed webhook, not
-        something the athlete app calls. Returns 202 with an empty body and no schema
-        deliberately: the work is queued and runs in the background, so the response
-        cannot say what changed and there is nothing for the client to model. Read
-        the sessions endpoints again afterwards to see the result.'
+      summary: Reconcile this API's sessions against Calendly now and report what changed.
+      description: 'Admin-only (the ''Sync Calendly'' button), not something the athlete
+        app calls. The comparison runs while the request waits - typically a few seconds
+        - so when 200 arrives the sessions endpoints already show the result; read them
+        again. The body counts what happened: created, updated (rescheduled) and cancelled
+        sessions, and unmatched - bookings that could not become sessions, most often
+        because the booking email belongs to no athlete. Only bookings made with a registered
+        athlete''s email ever become sessions. A run already in progress (the scheduled
+        15-minute one) finishes first. 503 CALENDLY_UNAVAILABLE when Calendly is not configured
+        or could not be reached; nothing changed.'
       operationId: RefreshScheduling
       responses:
-        '202':
-          description: Accepted
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendlySyncSummary'
         '401':
           description: Unauthorized
           content:
@@ -2342,6 +2350,12 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '403':
           description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
           content:
             application/problem+json:
               schema:
@@ -5055,6 +5069,30 @@ paths:
       - bearerAuth: []
 components:
   schemas:
+    CalendlySyncSummary:
+      required:
+      - inviteesSeen
+      - created
+      - updated
+      - cancelled
+      - unmatched
+      type: object
+      properties:
+        inviteesSeen:
+          type: integer
+          format: int32
+        created:
+          type: integer
+          format: int32
+        updated:
+          type: integer
+          format: int32
+        cancelled:
+          type: integer
+          format: int32
+        unmatched:
+          type: integer
+          format: int32
     AcceptObservationRequestRequest:
       required:
       - deductSession
