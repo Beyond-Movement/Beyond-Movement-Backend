@@ -3,8 +3,10 @@
     <Project Path="src/BeyondMovement.Api/BeyondMovement.Api.csproj" />
     <Project Path="src/BeyondMovement.Infrastructure/BeyondMovement.Infrastructure.csproj" />
     <Project Path="src/BeyondMovement.Modules.Athletes/BeyondMovement.Modules.Athletes.csproj" />
+    <Project Path="src/BeyondMovement.Modules.Chat/BeyondMovement.Modules.Chat.csproj" />
     <Project Path="src/BeyondMovement.Modules.Finance/BeyondMovement.Modules.Finance.csproj" />
     <Project Path="src/BeyondMovement.Modules.Identity/BeyondMovement.Modules.Identity.csproj" />
+    <Project Path="src/BeyondMovement.Modules.Notifications/BeyondMovement.Modules.Notifications.csproj" />
     <Project Path="src/BeyondMovement.Modules.Packages/BeyondMovement.Modules.Packages.csproj" />
     <Project Path="src/BeyondMovement.Modules.Scheduling/BeyondMovement.Modules.Scheduling.csproj" />
     <Project Path="src/BeyondMovement.SharedKernel/BeyondMovement.SharedKernel.csproj" />

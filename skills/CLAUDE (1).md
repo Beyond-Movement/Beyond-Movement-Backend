@@ -111,8 +111,8 @@ These are **read-only**. A cross-module *write* is orchestrated in an endpoint i
 | `Modules.ToDos` | To-dos, overdue job | Phase 7 — **deferred**, not started |
 | `Modules.Finance` | Package purchases, payment status, InstaPay configuration | **Built** (Phase 8). Expenses removed from scope |
 | `Modules.Reporting` | Dashboard aggregates | **Not created.** Phase 9's dashboard is a read model in `Api/Dashboard/`, because it spans Scheduling, Athletes and Identity and a module may not reference another module. Revisit only if reporting outgrows that |
-| `Modules.Notifications` | Push, email, reminders | Phase 10 |
-| `Modules.Chat`, `Modules.Files` | SignalR, uploads | Phase 13 |
+| `Modules.Notifications` | Notifications Centre, Web Push subscriptions, preferences | **Built.** Delivery, triggers and reminder jobs live in `Api/Notifications/` because they span modules. Web Push (VAPID), not FCM — the app is a PWA |
+| `Modules.Chat` | Conversations, messages, voice/photo attachments | **Built.** `Api/Chat/ChatService` spans Identity, storage and Notifications. **No SignalR**: production's API Gateway (HTTP API) cannot carry WebSockets, so clients poll by sequence and push covers a closed app. `Modules.Files` was not needed — chat reuses the private-S3 two-phase upload |
 
 Create a project only when its phase arrives.
 

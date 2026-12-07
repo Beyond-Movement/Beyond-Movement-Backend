@@ -1,4 +1,10 @@
 ﻿using BeyondMovement.Api.Attendance;
+using BeyondMovement.Api.Chat;
+using BeyondMovement.Api.Notifications;
+using BeyondMovement.Infrastructure.Push;
+using BeyondMovement.Modules.Chat.Persistence;
+using BeyondMovement.Modules.Notifications.Features;
+using BeyondMovement.Modules.Notifications.Persistence;
 using BeyondMovement.Api.Authentication;
 using BeyondMovement.Api.Endpoints;
 using BeyondMovement.Api.Scheduling;
@@ -290,6 +296,50 @@ if (jobsEnabled)
 }
 else builder.Services.AddSingleton<ISchedulingJobScheduler, DisabledSchedulingJobScheduler>();
 builder.Services.AddScoped<CalendlySynchronizationJobs>();
+
+// --- notifications -------------------------------------------------------
+// Persisted first, delivered second (architecture 10.1). Web Push needs a VAPID key pair; without
+// one the API runs normally, notifications reach the in-app Centre, and push is skipped. Half a
+// pair is a deployment mistake and fails here rather than on the first push.
+builder.Services.AddOptions<PushOptions>()
+    .Bind(builder.Configuration.GetSection(PushOptions.SectionName))
+    .Validate(o => o.IsConfigured || (string.IsNullOrWhiteSpace(o.Vapid.PublicKey)
+                                      && string.IsNullOrWhiteSpace(o.Vapid.PrivateKey)),
+        "Push:Vapid needs PublicKey, PrivateKey and Subject together (Push__Vapid__PublicKey, " +
+        "Push__Vapid__PrivateKey, Push__Vapid__Subject). Generate a pair with: dotnet run -- vapid-keys")
+    .Validate(o => !o.IsConfigured || o.Vapid.Subject.StartsWith("mailto:", StringComparison.Ordinal)
+                   || o.Vapid.Subject.StartsWith("https://", StringComparison.Ordinal),
+        "Push:Vapid:Subject must be a mailto: or https: address. Apple refuses pushes without one.")
+    .ValidateOnStart();
+var pushOptions = builder.Configuration.GetSection(PushOptions.SectionName).Get<PushOptions>() ?? new();
+Console.WriteLine(pushOptions.IsConfigured
+    ? "Push: Web Push with VAPID is configured."
+    : "WARNING  No VAPID keys (Push__Vapid__*). Notifications reach the in-app Centre and email; " +
+      "push is skipped. Generate keys with: dotnet run -- vapid-keys");
+builder.Services.AddHttpClient<IWebPushSender, VapidWebPushSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+
+builder.Services.AddScoped<INotificationsDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+builder.Services.AddScoped<NotificationInbox>();
+builder.Services.AddScoped<NotificationAudience>();
+builder.Services.AddScoped<ActivityNotifications>();
+builder.Services.AddScoped<NotificationPublisher>();
+builder.Services.AddScoped<NotificationDeliveryJob>();
+builder.Services.AddScoped<SchedulingChangeNotificationJob>();
+builder.Services.AddScoped<SessionReminderJob>();
+// Resolved per scope, not chosen here: configuration read during registration is invisible to the
+// test host (CLAUDE.md 7.4). With Hangfire running, delivery is a retried background job; without
+// it, delivery happens inline, once.
+builder.Services.AddScoped<INotificationDispatcher>(sp =>
+    sp.GetRequiredService<IConfiguration>().GetValue("Jobs:Enabled", true)
+    && sp.GetService<IBackgroundJobClient>() is { } backgroundJobs
+        ? new HangfireNotificationDispatcher(backgroundJobs)
+        : ActivatorUtilities.CreateInstance<InlineNotificationDispatcher>(sp));
+
+// --- chat ----------------------------------------------------------------
+builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection(ChatOptions.SectionName));
+builder.Services.AddScoped<IChatDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<ChatAttachmentCleanupJob>();
 builder.Services.AddScoped<ICalendlyReconciler>(sp => sp.GetRequiredService<CalendlySynchronizationJobs>());
 
 builder.Services.AddValidatorsFromAssemblyContaining<LoginValidator>();
@@ -376,6 +426,21 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
         SessionNoteAttachmentCleanupJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
         "*/30 * * * *");
+
+    // Bookings, reschedules and cancellations become notifications within a minute of landing in
+    // the scheduling outbox; reminders go a day and an hour ahead; unsent chat uploads are removed.
+    recurringJobs.AddOrUpdate<SchedulingChangeNotificationJob>(
+        SchedulingChangeNotificationJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        "* * * * *");
+    recurringJobs.AddOrUpdate<SessionReminderJob>(
+        SessionReminderJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        "*/15 * * * *");
+    recurringJobs.AddOrUpdate<ChatAttachmentCleanupJob>(
+        ChatAttachmentCleanupJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        "*/30 * * * *");
 }
 
 // --- pipeline ------------------------------------------------------------
@@ -437,6 +502,8 @@ app.MapObservationRequestEndpoints();
 app.MapSessionNoteEndpoints();
 app.MapSessionNoteAttachmentEndpoints();
 app.MapDashboardEndpoints();
+app.MapNotificationEndpoints();
+app.MapChatEndpoints();
 
 if (app.Environment.IsDevelopment())
 {

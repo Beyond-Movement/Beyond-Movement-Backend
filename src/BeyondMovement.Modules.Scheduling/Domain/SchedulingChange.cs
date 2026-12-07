@@ -8,10 +8,29 @@ public sealed class SchedulingChange
     public string DedupKey { get; private set; } = null!;
     public DateTime OccurredAtUtc { get; private set; }
     public DateTime? PublishedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The user who made the change through this API — the athlete who booked, the person who
+    /// cancelled — or null when it arrived from Calendly. Notifications skip this person: nobody
+    /// needs telling about the cancellation they just made.
+    /// </summary>
+    public Guid? InitiatedByUserId { get; private set; }
+
     private SchedulingChange() { }
-    public static SchedulingChange Record(Guid sessionId, SchedulingChangeType type, string providerIdentity, DateTime nowUtc) => new()
-    { SessionId = sessionId, Type = type, DedupKey = $"session:{sessionId}:{type}:{providerIdentity}", OccurredAtUtc = nowUtc };
+    public static SchedulingChange Record(Guid sessionId, SchedulingChangeType type, string providerIdentity, DateTime nowUtc,
+        Guid? initiatedByUserId = null) => new()
+    { SessionId = sessionId, Type = type, DedupKey = $"session:{sessionId}:{type}:{providerIdentity}", OccurredAtUtc = nowUtc,
+      InitiatedByUserId = initiatedByUserId };
     public void MarkPublished(DateTime nowUtc) => PublishedAtUtc = nowUtc;
+
+    /// <summary>
+    /// The same change arrived twice — Calendly's webhook first, then this API's own booking call
+    /// — and the second knows who made it. Only an unpublished change can still be attributed.
+    /// </summary>
+    public void AttributeTo(Guid userId)
+    {
+        if (PublishedAtUtc is null) InitiatedByUserId ??= userId;
+    }
 }
 
 public sealed class CalendlyUnmatchedBooking

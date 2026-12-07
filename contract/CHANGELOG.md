@@ -7,6 +7,133 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Notifications and chat
+
+**Additive. No existing shape changed.** Seventeen new routes, plus notifications raised by things
+that already happen. The regenerated `openapi.yaml` differs from the last one only by additions
+(the previous file had been hand-edited; it is generated again now).
+
+### Notifications Centre — both roles, own notifications only
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/notifications?before=&limit=` | Newest first. Keyset-paged: pass `nextCursor` back as `before`; `null` at the end. `limit` 30, max 100. `unreadCount` is the badge across all pages. |
+| `POST /api/v1/notifications/{id}/read` | Mark one read. Idempotent. Call on tap, then navigate to its `link`. |
+| `POST /api/v1/notifications/read-all` | Mark all read. |
+| `POST /api/v1/notifications/clear` | Clear All. **Confirm first** (UI document). Hidden, not deleted. |
+| `GET` / `PUT /api/v1/notifications/preferences` | `pushEnabled`, `emailEnabled`, `sessionRemindersEnabled`. Defaults all `true`. PUT is a full replacement. |
+| `GET /api/v1/me/badges` | `{ unreadNotifications, unreadMessages }` — the bell and the Messages badge in one read. Call at start, on every resume, and every ~30 s while open. |
+
+Each notification has `type`, `title`, `body`, `link`, `subjectId`, `createdAtUtc`, `readAtUtc`.
+**`link` is an app path for the caller's role** — `/admin/schedule/{sessionId}`,
+`/athlete/sessions/{sessionId}`, `/admin/athletes/{athleteUserId}`, `/admin/profile/payments`,
+`/athlete`, `/athlete/buy`, `/admin/profile/observation-requests/{id}`,
+`/athlete/observation-requests/{id}`, `/admin/messages/{athleteUserId}`, `/athlete/messages`.
+Navigate to it as it is.
+
+`type` is one of `SessionBooked`, `SessionRescheduled`, `SessionCancelled`, `SessionReminder`,
+`ChatMessage`, `OneSessionRemaining`, `PackageDepleted`, `PurchaseRequested`, `PaymentConfirmed`,
+`PaymentReminder`, `ObservationRequested`, `ObservationAccepted`, `ObservationDeclined`. Pick an
+icon per type; treat an unknown future type as generic.
+
+### What raises them
+
+| Event | Athlete | Admin |
+|---|---|---|
+| Session booked / rescheduled / cancelled (Calendly or the app) | ✓ | ✓ |
+| Session in 24 h and in 1 h (skipped if booked inside that window) | ✓ | ✓ |
+| A session consumed leaves 1 / 0 in the package | one left · renew | package completed (0 only) |
+| Athlete chooses a paid package | | ✓ (+ email) |
+| Admin confirms payment | ✓ (+ email) | |
+| **New:** `POST /api/v1/purchases/{id}/remind` (Admin) | ✓ (+ email) | |
+| Athlete requests an observation | | ✓ |
+| Admin accepts / declines it | ✓ | |
+| New chat message — once per unread burst | ✓ | ✓ |
+
+**Nobody is told about their own action** — the athlete who cancelled is not notified of the
+cancellation. Every event is deduplicated: retries, double taps and replayed webhooks notify once.
+
+`POST /purchases/{id}/remind` answers `202` with `{ purchaseId, remindedAtUtc }`. At most one
+reminder per purchase per day reaches the athlete; repeating it the same day is a harmless `202`.
+`409 PURCHASE_ALREADY_PAID` once paid.
+
+**Email** goes only for the five types marked above (the client's "important ones"), and only if
+`emailEnabled`. Its button links to `Email__AppUrl` + `link`.
+
+### Web Push
+
+Standard Web Push with VAPID — works for the installed PWA on iPhone (iOS 16.4+), Android and
+desktop. No Firebase.
+
+| Route | |
+|---|---|
+| `GET /api/v1/notifications/push/public-key` | `{ publicKey }` for `PushManager.subscribe({ applicationServerKey })`. **`503 PUSH_UNAVAILABLE`** when the server has no keys — hide the push switch. |
+| `PUT /api/v1/notifications/push/subscription` | Body: `PushSubscription.toJSON()` — `{ endpoint, keys: { p256dh, auth } }`. `204`. Call after every sign-in. A device registered to another user moves to the caller. `400 PUSH_SUBSCRIPTION_INVALID` for a non-https endpoint. |
+| `POST /api/v1/notifications/push/unsubscribe` | `{ endpoint }`. `204`. Call **before** signing out. Only removes the caller's own. |
+
+The push payload (JSON text) is `{ title, body, link, notificationId, tag }`. Show
+`title`/`body`, use `tag` as the notification tag (chat collapses per conversation), and on click
+open `link`. A chat message read in the app within ~10 s is never pushed.
+
+### Chat — one conversation per athlete, text, voice notes, photos
+
+**No socket.** Production's API Gateway cannot carry WebSockets. An open thread polls
+`GET …/messages?after={highest sequence}` every few seconds; push covers a closed app.
+
+| Route | Role | |
+|---|---|---|
+| `GET /api/v1/chat/conversations` | Admin | Conversations with messages, newest first. `counterpartName` is the athlete. |
+| `GET /api/v1/chat/conversations/athletes/{athleteUserId}` | Admin | The conversation with that athlete, **created on first open** — the "Open Chat" button. |
+| `GET /api/v1/chat/conversation` | Athlete | Their own conversation, created on first open. |
+| `GET /api/v1/chat/conversations/{id}` | both | One conversation. |
+| `GET /api/v1/chat/conversations/{id}/messages` | both | No cursor: latest page. `before={seq}`: older (scroll up). `after={seq}`: newer (poll). Never both. Oldest first within a page. `counterpartReadUpTo` drives "Seen". |
+| `POST /api/v1/chat/conversations/{id}/messages` | both | Send. `201` new, **`200` when the same `clientMessageId` was already stored** — so retry a timed-out send with the same id. |
+| `POST /api/v1/chat/conversations/{id}/read` | both | `{ upToSequence }` — the highest on screen. Clears the unread count and that conversation's chat notifications. |
+| `POST /api/v1/chat/conversations/{id}/attachments` | both | `{ kind: Voice|Image, contentType, sizeBytes }` → pre-signed PUT. |
+
+Sending:
+
+- `clientMessageId` — a UUID made **once per message**, before the first attempt. Reusing it for
+  different content is `409 CHAT_CLIENT_MESSAGE_ID_REUSED`.
+- `kind: "Text"` with `text` (1–4000 after trimming).
+- `kind: "Voice"` / `"Image"` with `attachmentId`; voice also `durationMs` (1–300000) and
+  optionally `waveform` (≤ 64 ints, 0–255).
+
+Uploads use the session-note pattern: request → PUT to `uploadUrl` with exactly
+`requiredHeaders` and **no Authorization header** → send the message. Voice: `audio/mp4`
+(Safari's recorder), `audio/webm`, `audio/ogg`, `audio/mpeg`, `audio/aac`; parameters such as
+`;codecs=opus` are dropped and `requiredHeaders` says the exact type to PUT. Images: JPEG, PNG,
+WebP — downscale first. 10 MB max. The file is verified when the message is sent:
+
+| Code | Meaning |
+|---|---|
+| `409 CHAT_ATTACHMENT_UPLOAD_PENDING` | The PUT has not landed yet. Retry the send. |
+| `422 CHAT_ATTACHMENT_UPLOAD_INVALID` | Wrong size, type or file signature. Discarded — upload again. |
+| `404 CHAT_ATTACHMENT_NOT_FOUND` | Expired, someone else's, or already sent. |
+| `400 CHAT_ATTACHMENT_KIND_MISMATCH` | A photo sent as Voice, or the reverse. |
+| `415 CHAT_ATTACHMENT_TYPE_UNSUPPORTED` / `413 CHAT_ATTACHMENT_TOO_LARGE` | At request time. |
+
+A message's `attachment.url` is a short-lived GET (15 min) — fetch it without the API token and
+re-read the page for a fresh one. **`url` is `null` when storage is unreachable**; show the
+message with the file unavailable.
+
+Previews never carry content for media: a list row or push says "Voice note" or "Photo".
+
+### Deployment
+
+- New tables: `Notifications`, `PushSubscriptions`, `NotificationPreferences`, `Conversations`,
+  `ChatMessages`, `ChatAttachments`; new column `SchedulingChanges.InitiatedByUserId`. The
+  migration marks every existing scheduling change as published, so the first run does not
+  announce past bookings.
+- New configuration: `Push__Vapid__PublicKey`, `Push__Vapid__PrivateKey` (secret),
+  `Push__Vapid__Subject` (`mailto:`). Generate with `dotnet run --project src/BeyondMovement.Api -- vapid-keys`.
+  All three or none — half a pair stops the API at startup. Without them push is skipped and
+  everything else works. Optional `Chat__PushDelaySeconds` (default 10).
+- Recurring jobs: scheduling-change notifications every minute, reminders every 15 minutes, chat
+  upload cleanup every 30 minutes.
+
+---
+
 ## Sync Calendly runs now: `POST /api/v1/scheduling/refresh` returns `200` with counts
 
 **Breaking for the response shape.** Before, the endpoint queued the work and answered `202` with

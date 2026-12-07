@@ -8,6 +8,8 @@
     <ProjectReference Include="..\BeyondMovement.Modules.Athletes\BeyondMovement.Modules.Athletes.csproj" />
     <ProjectReference Include="..\BeyondMovement.Modules.Packages\BeyondMovement.Modules.Packages.csproj" />
     <ProjectReference Include="..\BeyondMovement.Modules.Scheduling\BeyondMovement.Modules.Scheduling.csproj" />
+    <ProjectReference Include="..\BeyondMovement.Modules.Notifications\BeyondMovement.Modules.Notifications.csproj" />
+    <ProjectReference Include="..\BeyondMovement.Modules.Chat\BeyondMovement.Modules.Chat.csproj" />
   </ItemGroup>
 
   <ItemGroup>

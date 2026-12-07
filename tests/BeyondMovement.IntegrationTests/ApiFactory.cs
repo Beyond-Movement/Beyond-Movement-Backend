@@ -1,3 +1,4 @@
+using BeyondMovement.Infrastructure.Push;
 using BeyondMovement.Infrastructure.Storage;
 using BeyondMovement.Modules.Identity.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -68,6 +69,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     public FakeObjectStorage Storage { get; } = new();
 
+    public FakeWebPushSender Push { get; } = new();
+
     // Pinned to the same major version as docker-compose, so tests and local development
     // run against the same PostgreSQL.
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16").Build();
@@ -119,6 +122,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             services.RemoveAll<IObjectStorage>();
             services.AddSingleton<IObjectStorage>(Storage);
+
+            services.RemoveAll<IWebPushSender>();
+            services.AddSingleton<IWebPushSender>(Push);
         });
     }
 

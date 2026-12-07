@@ -1,4 +1,8 @@
 ﻿using BeyondMovement.Infrastructure.Auditing;
+using BeyondMovement.Modules.Chat.Domain;
+using BeyondMovement.Modules.Chat.Persistence;
+using BeyondMovement.Modules.Notifications.Domain;
+using BeyondMovement.Modules.Notifications.Persistence;
 using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Modules.Athletes.Persistence;
 using BeyondMovement.Modules.Finance.Domain;
@@ -15,7 +19,7 @@ namespace BeyondMovement.Infrastructure;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     : DbContext(options), IIdentityDbContext, IAthletesDbContext, IPackagesDbContext, ISchedulingDbContext,
-      IFinanceDbContext
+      IFinanceDbContext, INotificationsDbContext, IChatDbContext
 {
     // Identity module
     public DbSet<User> Users => Set<User>();
@@ -49,6 +53,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CalendlyUnmatchedBooking> CalendlyUnmatchedBookings => Set<CalendlyUnmatchedBooking>();
     public DbSet<CalendlyReconciliationRun> CalendlyReconciliationRuns => Set<CalendlyReconciliationRun>();
 
+    // Notifications module
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+
+    // Chat module
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ChatAttachment> ChatAttachments => Set<ChatAttachment>();
+
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -64,6 +78,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PackageOption).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(Session).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PackagePurchase).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(Notification).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(Conversation).Assembly);
 
         modelBuilder.Entity<Session>().HasOne<AthleteProfile>().WithMany()
             .HasForeignKey(x => x.AthleteProfileId).OnDelete(DeleteBehavior.Restrict);
@@ -109,5 +125,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
         modelBuilder.Entity<PackagePurchase>().HasOne<AthleteProfile>().WithMany()
             .HasForeignKey(x => x.AthleteProfileId).OnDelete(DeleteBehavior.Restrict);
+
+        // A user's notifications, devices and switches are theirs alone and go with them.
+        modelBuilder.Entity<Notification>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.RecipientUserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<PushSubscription>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<NotificationPreference>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        // Chat history is kept until the athlete record is deleted (spec 4.7), and then goes
+        // with it. The coach is Restrict: removing an Admin must never silently erase every
+        // conversation they had.
+        modelBuilder.Entity<Conversation>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.AthleteUserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Conversation>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.CoachId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ChatMessage>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.NoAction);
+        modelBuilder.Entity<ChatAttachment>().HasOne<User>().WithMany()
+            .HasForeignKey(x => x.UploadedByUserId).OnDelete(DeleteBehavior.NoAction);
     }
 }
