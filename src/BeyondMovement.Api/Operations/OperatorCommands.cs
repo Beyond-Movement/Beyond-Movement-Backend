@@ -26,9 +26,12 @@ public static class OperatorCommands
     /// </summary>
     public const string SeedAdmin = "seed-admin";
 
+    /// <summary>Prints a fresh VAPID key pair for Web Push. Touches nothing.</summary>
+    public const string VapidKeys = "vapid-keys";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
-        args is [var only] && only is Migrate or SeedAdmin ? only : null;
+        args is [var only] && only is Migrate or SeedAdmin or VapidKeys ? only : null;
 
     /// <returns>The process exit code: 0 on success, non-zero on failure.</returns>
     public static async Task<int> RunAsync(
@@ -41,6 +44,7 @@ public static class OperatorCommands
             {
                 Migrate => await MigrateAsync(services, logger, ct),
                 SeedAdmin => await SeedAdminAsync(services, logger, ct),
+                VapidKeys => PrintVapidKeys(),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }
@@ -49,6 +53,20 @@ public static class OperatorCommands
             logger.LogCritical(ex, "Operator command {Command} failed", command);
             return 1;
         }
+    }
+
+    private static int PrintVapidKeys()
+    {
+        var (publicKey, privateKey) = BeyondMovement.Infrastructure.Push.VapidKeyGenerator.Generate();
+
+        // Standard output, not the logger: these are for the operator to copy, and the private key
+        // must not end up in CloudWatch.
+        Console.WriteLine("Push__Vapid__PublicKey=" + publicKey);
+        Console.WriteLine("Push__Vapid__PrivateKey=" + privateKey + "   (secret)");
+        Console.WriteLine("Push__Vapid__Subject=mailto:<a monitored address>");
+        Console.WriteLine();
+        Console.WriteLine("Changing the pair later invalidates every browser's subscription; users then re-enable push.");
+        return 0;
     }
 
     private static async Task<int> MigrateAsync(IServiceProvider services, ILogger logger, CancellationToken ct)

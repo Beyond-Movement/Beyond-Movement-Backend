@@ -24,8 +24,10 @@ COPY Directory.Build.props ./
 COPY src/BeyondMovement.Api/BeyondMovement.Api.csproj                         src/BeyondMovement.Api/
 COPY src/BeyondMovement.Infrastructure/BeyondMovement.Infrastructure.csproj   src/BeyondMovement.Infrastructure/
 COPY src/BeyondMovement.Modules.Athletes/BeyondMovement.Modules.Athletes.csproj src/BeyondMovement.Modules.Athletes/
+COPY src/BeyondMovement.Modules.Chat/BeyondMovement.Modules.Chat.csproj         src/BeyondMovement.Modules.Chat/
 COPY src/BeyondMovement.Modules.Finance/BeyondMovement.Modules.Finance.csproj src/BeyondMovement.Modules.Finance/
 COPY src/BeyondMovement.Modules.Identity/BeyondMovement.Modules.Identity.csproj src/BeyondMovement.Modules.Identity/
+COPY src/BeyondMovement.Modules.Notifications/BeyondMovement.Modules.Notifications.csproj src/BeyondMovement.Modules.Notifications/
 COPY src/BeyondMovement.Modules.Packages/BeyondMovement.Modules.Packages.csproj src/BeyondMovement.Modules.Packages/
 COPY src/BeyondMovement.Modules.Scheduling/BeyondMovement.Modules.Scheduling.csproj src/BeyondMovement.Modules.Scheduling/
 COPY src/BeyondMovement.SharedKernel/BeyondMovement.SharedKernel.csproj       src/BeyondMovement.SharedKernel/

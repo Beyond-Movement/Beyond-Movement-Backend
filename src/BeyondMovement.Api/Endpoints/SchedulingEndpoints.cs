@@ -240,7 +240,7 @@ public static class SchedulingEndpoints
         var athlete = await db.AthleteProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.CoachId == coachId, ct);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == userId, ct);
         if (athlete is null || user?.FullName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
-        var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request, ct);
+        var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request, userId, ct);
         return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
     }
 
@@ -314,7 +314,8 @@ public static class SchedulingEndpoints
         var athleteName = await AthleteName(session.AthleteProfileId, db, ct);
         if (athleteName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
 
-        var result = await service.CancelAsync(session, request.Reason, ct);
+        principal.TryGetUserId(out var actorUserId);
+        var result = await service.CancelAsync(session, request.Reason, actorUserId, ct);
         return result.IsSuccess ? Results.Ok(session.ToResponse(athleteName)) : result.Error!.ToProblem(http);
     }
 

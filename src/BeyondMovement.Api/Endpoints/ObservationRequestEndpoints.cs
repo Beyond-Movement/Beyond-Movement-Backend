@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Notifications;
 ﻿using System.Security.Claims;
 using BeyondMovement.Api.Scheduling;
 using BeyondMovement.Infrastructure;
@@ -259,7 +260,7 @@ public static class ObservationRequestEndpoints
     private static async Task<IResult> Create(
         SaveObservationRequestRequest request, IValidator<SaveObservationRequestRequest> validator,
         ObservationRequestService service, ObservationRequestReader reader,
-        ObservationEligibility eligibility, AppDbContext db,
+        ObservationEligibility eligibility, AppDbContext db, ActivityNotifications notifications,
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
@@ -279,6 +280,7 @@ public static class ObservationRequestEndpoints
 
         var created = await service.CreateAsync(coachId, athleteProfileId.Value, request, ct);
         var response = await reader.LabelAsync(created, ct);
+        await notifications.ObservationRequestedAsync(created, CancellationToken.None);
 
         return Results.Created($"/api/v1/me/observation-requests/{created.Id}", response);
     }
@@ -428,8 +430,8 @@ public static class ObservationRequestEndpoints
     private static async Task<IResult> Accept(
         Guid id, AcceptObservationRequestRequest request,
         IValidator<AcceptObservationRequestRequest> validator, ObservationRequestService service,
-        ObservationRequestReader reader, AppDbContext db, ClaimsPrincipal principal,
-        HttpContext http, CancellationToken ct)
+        ObservationRequestReader reader, AppDbContext db, ActivityNotifications notifications,
+        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
@@ -441,6 +443,8 @@ public static class ObservationRequestEndpoints
         if (result.IsFailure) return result.Error!.ToProblem(http);
 
         var labelled = await reader.LabelAsync(result.Value.Request, ct);
+        await notifications.ObservationResolvedAsync(
+            result.Value.Request, accepted: true, result.Value.Session.ScheduledStartUtc, CancellationToken.None);
 
         return Results.Ok(new AcceptObservationRequestResponse(
             labelled, result.Value.Session.ToResponse(labelled.AthleteName)));
@@ -448,7 +452,8 @@ public static class ObservationRequestEndpoints
 
     private static async Task<IResult> Decline(
         Guid id, ObservationRequestService service, ObservationRequestReader reader,
-        AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+        AppDbContext db, ActivityNotifications notifications, ClaimsPrincipal principal, HttpContext http,
+        CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out var actorUserId, out var coachId)) return Results.Unauthorized();
 
@@ -460,9 +465,10 @@ public static class ObservationRequestEndpoints
         var declined = await service.ResolveAsync(
             found, ObservationRequestDecision.Declined, actorUserId, ct);
 
-        return declined.IsSuccess
-            ? Results.Ok(await reader.LabelAsync(found, ct))
-            : declined.Error!.ToProblem(http);
+        if (declined.IsFailure) return declined.Error!.ToProblem(http);
+
+        await notifications.ObservationResolvedAsync(found, accepted: false, sessionStartUtc: null, CancellationToken.None);
+        return Results.Ok(await reader.LabelAsync(found, ct));
     }
 
     // ----------------------------------------------------------------- shared

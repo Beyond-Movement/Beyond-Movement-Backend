@@ -49,7 +49,7 @@ public sealed class SchedulingService(
 
     public async Task<Result<SessionResponse>> BookAsync(Guid coachId, Guid athleteProfileId,
         string athleteName, string athleteEmail, string idempotencyKey,
-        BookSessionRequest request, CancellationToken ct)
+        BookSessionRequest request, Guid? initiatedByUserId, CancellationToken ct)
     {
         var mapping = _options.FindById(request.EventTypeId);
         if (mapping is null) return Result<SessionResponse>.Failure(SchedulingErrors.EventTypeInvalid);
@@ -95,7 +95,7 @@ public sealed class SchedulingService(
             }
             else existing.Synchronize(data, clock.UtcNow);
             operation?.Complete(existing.Id, clock.UtcNow);
-            await RecordChangeAsync(existing.Id, SchedulingChangeType.Booked, created.Uri, ct);
+            await RecordChangeAsync(existing.Id, SchedulingChangeType.Booked, created.Uri, ct, initiatedByUserId);
             await db.SaveChangesAsync(ct);
             return Result<SessionResponse>.Success(existing.ToResponse(athleteName));
         }
@@ -108,7 +108,7 @@ public sealed class SchedulingService(
         }
     }
 
-    public async Task<Result> CancelAsync(Session session, string? reason, CancellationToken ct)
+    public async Task<Result> CancelAsync(Session session, string? reason, Guid? initiatedByUserId, CancellationToken ct)
     {
         if (session.Status == SessionStatus.Cancelled) return Result.Success();
 
@@ -132,7 +132,7 @@ public sealed class SchedulingService(
         // webhook idempotent. A locally created session has none; its own id is unique and
         // serves the same purpose.
         await RecordChangeAsync(session.Id, SchedulingChangeType.Cancelled,
-            session.CalendlyInviteeUri ?? session.Id.ToString(), ct);
+            session.CalendlyInviteeUri ?? session.Id.ToString(), ct, initiatedByUserId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -184,11 +184,15 @@ public sealed class SchedulingService(
         _ => SchedulingErrors.CalendlyUnavailable
     };
 
-    private async Task RecordChangeAsync(Guid sessionId, SchedulingChangeType type, string providerIdentity, CancellationToken ct)
+    private async Task RecordChangeAsync(Guid sessionId, SchedulingChangeType type, string providerIdentity, CancellationToken ct,
+        Guid? initiatedByUserId = null)
     {
         var key = $"session:{sessionId}:{type}:{providerIdentity}";
-        if (!await db.SchedulingChanges.AnyAsync(x => x.DedupKey == key, ct))
-            db.SchedulingChanges.Add(SchedulingChange.Record(sessionId, type, providerIdentity, clock.UtcNow));
+        var existing = await db.SchedulingChanges.SingleOrDefaultAsync(x => x.DedupKey == key, ct);
+        if (existing is null)
+            db.SchedulingChanges.Add(SchedulingChange.Record(sessionId, type, providerIdentity, clock.UtcNow, initiatedByUserId));
+        else if (initiatedByUserId is { } initiator)
+            existing.AttributeTo(initiator);
     }
 }
 
