@@ -85,6 +85,26 @@ public static class EmailTemplates
               </td></tr>
             """;
 
+        // The app installs from the browser, not a store, and each phone hides that in a
+        // different menu - so the email says where, for both.
+        var installTips = appLink is null ? string.Empty : $$"""
+              <tr><td class="pad" style="padding:30px 44px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{InviteCanvas}};border-radius:18px;">
+                  <tr><td align="center" style="padding:20px 22px;text-align:center;">
+                    <p class="body" style="margin:0 0 10px;font-family:{{BodyFont}};font-weight:700;font-size:13px;letter-spacing:3px;color:{{InvitePink}};">KEEP THE APP ON YOUR PHONE</p>
+                    <p class="body" style="margin:0 0 8px;font-family:{{BodyFont}};font-weight:500;font-size:15px;line-height:1.55;color:{{InviteBlue}};"><strong>iPhone:</strong> open the link in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</p>
+                    <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:500;font-size:15px;line-height:1.55;color:{{InviteBlue}};"><strong>Android:</strong> open the link in Chrome, tap the <strong>&#8942;</strong> menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p>
+                  </td></tr>
+                </table>
+              </td></tr>
+            """;
+        var textInstallTips = appLink is null ? string.Empty : """
+
+            Keep the app on your phone
+            - iPhone: open the link in Safari, tap Share, then Add to Home Screen.
+            - Android: open the link in Chrome, tap the menu (three dots), then Add to Home screen or Install app.
+            """;
+
         var address = string.IsNullOrWhiteSpace(branding.PostalAddress)
             ? string.Empty
             : $"<br>{Encode(branding.PostalAddress)}";
@@ -154,6 +174,7 @@ public static class EmailTemplates
                 </table>
               </td></tr>
             {{button}}
+            {{installTips}}
               <tr><td class="pad" style="padding:30px 44px 36px;">
                 <p class="body" style="margin:0;font-family:{{BodyFont}};font-weight:500;font-size:16px;line-height:1.6;color:{{InviteBlue}};">I can't wait to start this journey with you. See you in our first session!</p>
                 <p class="heading" style="margin:10px 0 0;font-family:{{HeadingFont}};font-weight:800;font-size:22px;color:{{InviteBlue}};">Nanno</p>
@@ -190,7 +211,7 @@ public static class EmailTemplates
             Getting started
             {textFirstStep}
             2. Tap "Enter invitation code".
-            3. Type your code and set up your profile.
+            3. Type your code and set up your profile.{textInstallTips}
 
             I can't wait to start this journey with you. See you in our first session!
             Nanno
