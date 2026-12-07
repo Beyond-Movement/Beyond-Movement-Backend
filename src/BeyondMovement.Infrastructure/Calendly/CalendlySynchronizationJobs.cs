@@ -28,9 +28,14 @@ public sealed class DisabledSchedulingJobScheduler : ISchedulingJobScheduler
 public sealed class CalendlySynchronizationJobs(
     AppDbContext db, ICalendlyClient client, ICalendlyWebhookParser parser,
     SchedulingService scheduling, IClock clock, IOptions<CalendlyOptions> options,
-    ILogger<CalendlySynchronizationJobs> logger)
+    ILogger<CalendlySynchronizationJobs> logger) : ICalendlyReconciler
 {
     public const string ReconciliationJobId = "calendly-reconciliation";
+
+    // One run at a time in this process, whether Hangfire started it or an Admin pressed Sync:
+    // two overlapping runs would both try to create the same new session. The API runs as a
+    // single task, and DisableConcurrentExecution below only covers runs Hangfire starts.
+    private static readonly SemaphoreSlim RunGate = new(1, 1);
 
     [AutomaticRetry(Attempts = 5, DelaysInSeconds = new[] { 60, 300, 900, 3600, 21600 }, OnAttemptsExceeded = AttemptsExceededAction.Fail)]
     public async Task ProcessWebhookAsync(Guid webhookId, CancellationToken ct)
@@ -79,16 +84,25 @@ public sealed class CalendlySynchronizationJobs(
 
     [AutomaticRetry(Attempts = 3, DelaysInSeconds = new[] { 60, 300, 900 }, OnAttemptsExceeded = AttemptsExceededAction.Fail)]
     [DisableConcurrentExecution(timeoutInSeconds: 900)]
-    public async Task ReconcileAsync(CancellationToken ct)
+    public Task ReconcileAsync(CancellationToken ct) => ReconcileNowAsync(ct);
+
+    public async Task<CalendlySyncSummary?> ReconcileNowAsync(CancellationToken ct)
     {
         // A run queued by hand, or left over from before the token was removed, has nothing to
         // ask Calendly with. Skipping is the correct outcome, not a failure to record and retry.
         if (!options.Value.Configured)
         {
             logger.LogInformation("Calendly reconciliation skipped: no Calendly token is configured.");
-            return;
+            return null;
         }
 
+        await RunGate.WaitAsync(ct);
+        try { return await RunAsync(ct); }
+        finally { RunGate.Release(); }
+    }
+
+    private async Task<CalendlySyncSummary> RunAsync(CancellationToken ct)
+    {
         var run = CalendlyReconciliationRun.Start(clock.UtcNow);
         db.CalendlyReconciliationRuns.Add(run);
         await db.SaveChangesAsync(ct);
@@ -135,6 +149,7 @@ public sealed class CalendlySynchronizationJobs(
             }
             run.Complete(clock.UtcNow, remote.Count, created, updated, cancelled, flagged);
             await db.SaveChangesAsync(ct);
+            return new CalendlySyncSummary(remote.Count, created, updated, cancelled, flagged);
         }
         catch (Exception ex)
         {

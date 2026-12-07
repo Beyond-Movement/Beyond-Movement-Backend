@@ -7,6 +7,20 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Sync Calendly runs now: `POST /api/v1/scheduling/refresh` returns `200` with counts
+
+**Breaking for the response shape.** Before, the endpoint queued the work and answered `202` with
+an empty body, so the app re-read the schedule before the sync had finished and the Admin saw no
+change. Now the comparison runs while the request waits and the response says what happened.
+
+| Response | Body | When |
+|---|---|---|
+| `200` | `CalendlySyncSummary` `{ inviteesSeen, created, updated, cancelled, unmatched }` | the run finished; the sessions endpoints already show it |
+| `503` `CALENDLY_UNAVAILABLE` | problem | Calendly not configured or not reachable; nothing changed |
+
+`unmatched` is what needs a person: most often a booking made with an email that belongs to no
+athlete, which never becomes a session.
+
 ## Invitation email failures: `502 INVITATION_EMAIL_FAILED`
 
 **New error code; no request or response shape changed.** Before, an email provider failure while
