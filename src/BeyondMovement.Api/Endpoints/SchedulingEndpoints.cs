@@ -101,16 +101,21 @@ public static class SchedulingEndpoints
         booking.MapPost("/refresh", RefreshScheduling)
             .RequireAuthorization("AdminOnly")
             .WithName("RefreshScheduling")
-            .WithSummary("Queue a reconciliation of this API's sessions against Calendly.")
+            .WithSummary("Reconcile this API's sessions against Calendly now and report what changed.")
             .WithDescription(
-                "An Admin-only operational escape hatch for a missed webhook, not something the " +
-                "athlete app calls. Returns 202 with an empty body and no schema deliberately: the " +
-                "work is queued and runs in the background, so the response cannot say what changed " +
-                "and there is nothing for the client to model. Read the sessions endpoints again " +
-                "afterwards to see the result.")
-            .Produces(StatusCodes.Status202Accepted)
+                "Admin-only (the 'Sync Calendly' button), not something the athlete app calls. The " +
+                "comparison runs while the request waits - typically a few seconds - so when 200 " +
+                "arrives the sessions endpoints already show the result; read them again. The body " +
+                "counts what happened: created, updated (rescheduled) and cancelled sessions, and " +
+                "unmatched - bookings that could not become sessions, most often because the " +
+                "booking email belongs to no athlete. Only bookings made with a registered " +
+                "athlete's email ever become sessions. A run already in progress (the scheduled " +
+                "15-minute one) finishes first. 503 CALENDLY_UNAVAILABLE when Calendly is not " +
+                "configured or could not be reached; nothing changed.")
+            .Produces<CalendlySyncSummary>(StatusCodes.Status200OK)
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
-            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
+            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         var sessions = app.MapGroup("/api/v1/sessions").WithTags("Sessions");
 
@@ -239,10 +244,22 @@ public static class SchedulingEndpoints
         return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
     }
 
-    private static IResult RefreshScheduling(ISchedulingJobScheduler scheduler)
+    private static async Task<IResult> RefreshScheduling(
+        ICalendlyReconciler reconciler, HttpContext http, CancellationToken ct)
     {
-        scheduler.EnqueueReconciliation();
-        return Results.Accepted();
+        try
+        {
+            var summary = await reconciler.ReconcileNowAsync(ct);
+            return summary is null
+                ? SchedulingErrors.CalendlyUnavailable.ToProblem(http)
+                : Results.Ok(summary);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // The run has already recorded and logged its failure; the Admin only needs to know
+            // that nothing changed and that trying again later is the remedy.
+            return SchedulingErrors.CalendlyUnavailable.ToProblem(http);
+        }
     }
 
     private static async Task<IResult> List(DateTime? fromUtc, DateTime? toUtc, Guid? athleteProfileId,

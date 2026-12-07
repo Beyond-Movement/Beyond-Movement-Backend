@@ -290,6 +290,7 @@ if (jobsEnabled)
 }
 else builder.Services.AddSingleton<ISchedulingJobScheduler, DisabledSchedulingJobScheduler>();
 builder.Services.AddScoped<CalendlySynchronizationJobs>();
+builder.Services.AddScoped<ICalendlyReconciler>(sp => sp.GetRequiredService<CalendlySynchronizationJobs>());
 
 builder.Services.AddValidatorsFromAssemblyContaining<LoginValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<SavePackageOptionValidator>();
