@@ -362,6 +362,25 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/me/badges:
+    get:
+      tags:
+      - Notifications
+      summary: Unread notifications and unread chat messages, in one read.
+      description: For the bell and the Messages badge. Call at app start, on every
+        return to the foreground, and every 30 seconds or so while the app is open.
+        For the Admin unreadMessages is the total across all athletes; for an athlete
+        it is their one conversation.
+      operationId: GetBadgeCounts
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BadgeCountsResponse'
+      security:
+      - bearerAuth: []
   /api/v1/auth/login:
     post:
       tags:
@@ -981,9 +1000,9 @@ paths:
         — the response never contains it, so the Admin cannot pass it on by another
         route. Re-inviting an address that already has a pending invitation replaces
         the old code rather than creating a second one. Returns 409 EMAIL_ALREADY_REGISTERED
-        if an account exists, and 502 INVITATION_EMAIL_FAILED if the invitation was saved
-        but the email could not be sent (sending again to the same address is safe and
-        replaces the code).
+        if an account exists, and 502 INVITATION_EMAIL_FAILED if the invitation was
+        saved but the email could not be sent (sending again to the same address is
+        safe and replaces the code).
       operationId: CreateInvitation
       requestBody:
         content:
@@ -1069,8 +1088,8 @@ paths:
       - Invitations
       summary: Issue a fresh code and email it again.
       description: The previous code stops working immediately, so only one code is
-        ever live. Returns 502 INVITATION_EMAIL_FAILED if the new code could not be emailed;
-        resending again is safe.
+        ever live. Returns 502 INVITATION_EMAIL_FAILED if the new code could not be
+        emailed; resending again is safe.
       operationId: ResendInvitation
       parameters:
       - name: id
@@ -2324,16 +2343,17 @@ paths:
     post:
       tags:
       - Scheduling
-      summary: Reconcile this API's sessions against Calendly now and report what changed.
+      summary: Reconcile this API's sessions against Calendly now and report what
+        changed.
       description: 'Admin-only (the ''Sync Calendly'' button), not something the athlete
         app calls. The comparison runs while the request waits - typically a few seconds
-        - so when 200 arrives the sessions endpoints already show the result; read them
-        again. The body counts what happened: created, updated (rescheduled) and cancelled
-        sessions, and unmatched - bookings that could not become sessions, most often
-        because the booking email belongs to no athlete. Only bookings made with a registered
-        athlete''s email ever become sessions. A run already in progress (the scheduled
-        15-minute one) finishes first. 503 CALENDLY_UNAVAILABLE when Calendly is not configured
-        or could not be reached; nothing changed.'
+        - so when 200 arrives the sessions endpoints already show the result; read
+        them again. The body counts what happened: created, updated (rescheduled)
+        and cancelled sessions, and unmatched - bookings that could not become sessions,
+        most often because the booking email belongs to no athlete. Only bookings
+        made with a registered athlete''s email ever become sessions. A run already
+        in progress (the scheduled 15-minute one) finishes first. 503 CALENDLY_UNAVAILABLE
+        when Calendly is not configured or could not be reached; nothing changed.'
       operationId: RefreshScheduling
       responses:
         '200':
@@ -3386,6 +3406,45 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/purchases/{id}/remind:
+    post:
+      tags:
+      - Purchases
+      summary: Remind the athlete about a pending payment.
+      description: 'Notifies the athlete in the app, by push and by email that their
+        package is waiting for their InstaPay payment. At most once per purchase per
+        day: repeating it the same day returns 202 again and sends nothing more, so
+        a double tap is harmless. 409 PURCHASE_ALREADY_PAID when the purchase is no
+        longer Pending.'
+      operationId: RemindAthleteToPay
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentReminderResponse'
         '404':
           description: Not Found
           content:
@@ -5067,32 +5126,546 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/notifications:
+    get:
+      tags:
+      - Notifications
+      summary: The caller's Notifications Centre, newest first.
+      description: 'Keyset-paged: pass the response''s nextCursor as before to read
+        older entries; nextCursor is null at the end. limit defaults to 30, max 100.
+        unreadCount is the badge count across all pages. Cleared notifications are
+        never returned. Each item''s link is an app path for the caller''s role (e.g.
+        /admin/schedule/{id} or /athlete/sessions/{id}) — navigate to it as it is.
+        type is one of: SessionBooked, SessionRescheduled, SessionCancelled, SessionReminder,
+        ChatMessage, OneSessionRemaining, PackageDepleted, PurchaseRequested, PaymentConfirmed,
+        PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined.'
+      operationId: ListNotifications
+      parameters:
+      - name: before
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 30
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPageResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/{id}/read:
+    post:
+      tags:
+      - Notifications
+      summary: Mark one notification read. Idempotent.
+      description: Call when the user taps a notification, before navigating to its
+        link.
+      operationId: MarkNotificationRead
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/read-all:
+    post:
+      tags:
+      - Notifications
+      summary: Mark every notification read (the three-dot menu's Mark all as read).
+      operationId: MarkAllNotificationsRead
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationCountResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/clear:
+    post:
+      tags:
+      - Notifications
+      summary: 'Clear All: hide every notification from the Centre.'
+      description: 'Confirm with the user first — the UI document requires it. Cleared
+        notifications are not deleted: they stop the same events notifying again,
+        they just never appear in the Centre.'
+      operationId: ClearAllNotifications
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationCountResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/preferences:
+    get:
+      tags:
+      - Notifications
+      summary: The caller's notification switches. A user who never changed them has
+        all three on.
+      operationId: GetNotificationPreferences
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferencesResponse'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Notifications
+      summary: Replace the caller's notification switches.
+      description: 'Full replacement: send all three. pushEnabled stops pushes to
+        every device the user has, emailEnabled stops notification emails (invitations
+        and password resets are not notifications and always send), sessionRemindersEnabled
+        stops the 24-hour and 1-hour session reminders altogether. Nothing switches
+        off the Notifications Centre itself.'
+      operationId: UpdateNotificationPreferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNotificationPreferencesRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferencesResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/push/public-key:
+    get:
+      tags:
+      - Notifications
+      summary: The VAPID public key the browser subscribes with.
+      description: 'Pass it, base64url-decoded, as applicationServerKey to PushManager.subscribe.
+        503 PUSH_UNAVAILABLE when this server has no VAPID keys: hide the push switch;
+        notifications still reach the Centre.'
+      operationId: GetPushPublicKey
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushConfigurationResponse'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/push/subscription:
+    put:
+      tags:
+      - Notifications
+      summary: Register this browser for push. Idempotent.
+      description: 'Send PushSubscription.toJSON(): endpoint plus keys.p256dh and
+        keys.auth. Call after every sign-in and whenever the browser hands back a
+        new subscription. A browser registered for another user moves to the caller
+        — the device belongs to whoever signed in on it.'
+      operationId: SavePushSubscription
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavePushSubscriptionRequest'
+        required: true
+      responses:
+        '204':
+          description: No Content
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/notifications/push/unsubscribe:
+    post:
+      tags:
+      - Notifications
+      summary: Stop pushing to this browser. Call before signing out.
+      description: Only removes the subscription if it is the caller's. Succeeds whether
+        or not it existed.
+      operationId: DeletePushSubscription
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeletePushSubscriptionRequest'
+        required: true
+      responses:
+        '204':
+          description: No Content
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations:
+    get:
+      tags:
+      - Chat
+      summary: The Admin's conversations that have messages, most recent first.
+      description: Each row has the athlete's name as counterpartName, the last message
+        preview and the Admin's unread count. An athlete with no messages yet is not
+        listed — open their conversation from their profile with GET /chat/conversations/athletes/{athleteUserId}.
+      operationId: ListConversations
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations/athletes/{athleteUserId}:
+    get:
+      tags:
+      - Chat
+      summary: The Admin's conversation with one athlete, created on first open.
+      description: athleteUserId is the athlete's user id, as in /athletes/{id}. 404
+        for an athlete who is not the caller's.
+      operationId: GetConversationWithAthlete
+      parameters:
+      - name: athleteUserId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversation:
+    get:
+      tags:
+      - Chat
+      summary: The athlete's conversation with their coach, created on first open.
+      operationId: GetMyConversation
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations/{id}:
+    get:
+      tags:
+      - Chat
+      summary: One conversation the caller belongs to.
+      operationId: GetConversation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations/{id}/messages:
+    get:
+      tags:
+      - Chat
+      summary: Messages in sequence order, oldest first.
+      description: 'Three ways to read. No cursor: the latest page. before={sequence}:
+        the page of older messages before it (scrolling up); hasMore says whether
+        more exist. after={sequence}: messages newer than it (polling); hasMore means
+        call again at once. Never both. limit defaults to 30, max 100. Sequences increase
+        in the order messages were stored, so polling with the highest sequence you
+        have never misses one. counterpartReadUpTo is the highest sequence of the
+        caller''s own messages the other side has read, for a Seen marker. Attachment
+        urls are short-lived pre-signed GETs: fetch them without the Authorization
+        header, and re-read the page for fresh ones when they expire. A url is null
+        when storage is unreachable.'
+      operationId: ListChatMessages
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: before
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: after
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          format: int32
+          default: 30
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessagePageResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Chat
+      summary: Send a message. Safe to retry.
+      description: 'clientMessageId is a UUID the device generates once per message,
+        before the first try. Re-sending the same clientMessageId returns the stored
+        message with 200 instead of 201, so a send that timed out can simply be repeated.
+        Reusing one for a different message is 409 CHAT_CLIENT_MESSAGE_ID_REUSED.
+        kind Text: text, 1–4000 characters after trimming, no attachmentId. kind Voice
+        or Image: attachmentId of an upload from POST …/attachments, no text. Voice
+        also needs durationMs (1–300000) and may send waveform: up to 64 integers
+        0–255. The upload is verified here — size, type and real file signature. 409
+        CHAT_ATTACHMENT_UPLOAD_PENDING: the file has not arrived yet, retry once the
+        PUT finishes. 422 CHAT_ATTACHMENT_UPLOAD_INVALID: the file was wrong and has
+        been discarded; upload it again.'
+      operationId: SendChatMessage
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendChatMessageRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessageResponse'
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessageResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations/{id}/read:
+    post:
+      tags:
+      - Chat
+      summary: The caller has seen the conversation up to a sequence.
+      description: Send the highest sequence on screen. Messages from the other side
+        up to it become read, the caller's unread count drops to what is left, and
+        once it reaches 0 the conversation's message notifications are marked read
+        too. Returns the conversation.
+      operationId: MarkConversationRead
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkConversationReadRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/chat/conversations/{id}/attachments:
+    post:
+      tags:
+      - Chat
+      summary: Get a pre-signed URL to upload a voice note or photo.
+      description: 'kind Voice: audio/mp4 (Safari''s MediaRecorder; m4a), audio/webm,
+        audio/ogg, audio/mpeg or audio/aac. kind Image: image/jpeg, image/png or image/webp
+        — downscale on the device first. Parameters such as ;codecs=opus are dropped.
+        sizeBytes is the exact size, at most maxSizeBytes (10 MB). PUT the bytes to
+        uploadUrl with exactly requiredHeaders and no Authorization header, then send
+        the message with attachmentId. The URL lasts 5 minutes; an upload never sent
+        is deleted within the hour.'
+      operationId: RequestChatUpload
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestChatUploadRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatUploadResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '413':
+          description: Payload Too Large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
 components:
   schemas:
-    CalendlySyncSummary:
-      required:
-      - inviteesSeen
-      - created
-      - updated
-      - cancelled
-      - unmatched
-      type: object
-      properties:
-        inviteesSeen:
-          type: integer
-          format: int32
-        created:
-          type: integer
-          format: int32
-        updated:
-          type: integer
-          format: int32
-        cancelled:
-          type: integer
-          format: int32
-        unmatched:
-          type: integer
-          format: int32
     AcceptObservationRequestRequest:
       required:
       - deductSession
@@ -5607,6 +6180,18 @@ components:
         endUtc:
           type: string
           format: date-time
+    BadgeCountsResponse:
+      required:
+      - unreadNotifications
+      - unreadMessages
+      type: object
+      properties:
+        unreadNotifications:
+          type: integer
+          format: int32
+        unreadMessages:
+          type: integer
+          format: int32
     BookableLocation:
       required:
       - kind
@@ -5663,6 +6248,30 @@ components:
           type:
           - 'null'
           - string
+    CalendlySyncSummary:
+      required:
+      - inviteesSeen
+      - created
+      - updated
+      - cancelled
+      - unmatched
+      type: object
+      properties:
+        inviteesSeen:
+          type: integer
+          format: int32
+        created:
+          type: integer
+          format: int32
+        updated:
+          type: integer
+          format: int32
+        cancelled:
+          type: integer
+          format: int32
+        unmatched:
+          type: integer
+          format: int32
     CancelSessionRequest:
       required:
       - reason
@@ -5709,6 +6318,160 @@ components:
           type: string
         newPassword:
           type: string
+    ChatAttachmentKind:
+      enum:
+      - Voice
+      - Image
+      type: string
+    ChatAttachmentResponse:
+      required:
+      - id
+      - kind
+      - contentType
+      - sizeBytes
+      - durationMs
+      - waveform
+      - url
+      - urlExpiresAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/ChatAttachmentKind'
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        durationMs:
+          type:
+          - 'null'
+          - integer
+          format: int32
+        waveform:
+          type:
+          - 'null'
+          - array
+          items:
+            type: integer
+            format: int32
+        url:
+          type:
+          - 'null'
+          - string
+        urlExpiresAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+    ChatMessageKind:
+      enum:
+      - Text
+      - Voice
+      - Image
+      type: string
+    ChatMessagePageResponse:
+      required:
+      - items
+      - hasMore
+      - counterpartReadUpTo
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessageResponse'
+        hasMore:
+          type: boolean
+        counterpartReadUpTo:
+          type:
+          - 'null'
+          - integer
+          format: int64
+    ChatMessageResponse:
+      required:
+      - id
+      - conversationId
+      - sequence
+      - senderUserId
+      - senderRole
+      - clientMessageId
+      - kind
+      - text
+      - attachment
+      - sentAtUtc
+      - readAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          format: int64
+        senderUserId:
+          type: string
+          format: uuid
+        senderRole:
+          $ref: '#/components/schemas/ChatParticipant'
+        clientMessageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/ChatMessageKind'
+        text:
+          type:
+          - 'null'
+          - string
+        attachment:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ChatAttachmentResponse'
+        sentAtUtc:
+          type: string
+          format: date-time
+        readAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+    ChatParticipant:
+      enum:
+      - Admin
+      - Athlete
+      type: string
+    ChatUploadResponse:
+      required:
+      - attachmentId
+      - uploadUrl
+      - uploadMethod
+      - requiredHeaders
+      - uploadUrlExpiresAtUtc
+      - maxSizeBytes
+      type: object
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        uploadUrl:
+          type: string
+        uploadMethod:
+          type: string
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+        uploadUrlExpiresAtUtc:
+          type: string
+          format: date-time
+        maxSizeBytes:
+          type: integer
+          format: int64
     CompleteProfileRequest:
       required:
       - fullName
@@ -5737,6 +6500,41 @@ components:
           format: uuid
         phone:
           type: string
+    ConversationResponse:
+      required:
+      - id
+      - athleteUserId
+      - counterpartName
+      - unreadCount
+      - lastMessageAtUtc
+      - lastMessagePreview
+      - lastMessageFrom
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        athleteUserId:
+          type: string
+          format: uuid
+        counterpartName:
+          type: string
+        unreadCount:
+          type: integer
+          format: int32
+        lastMessageAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        lastMessagePreview:
+          type:
+          - 'null'
+          - string
+        lastMessageFrom:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ChatParticipant'
     CreateInvitationRequest:
       required:
       - email
@@ -5904,6 +6702,13 @@ components:
         observationMinutes:
           type: integer
           format: int32
+    DeletePushSubscriptionRequest:
+      required:
+      - endpoint
+      type: object
+      properties:
+        endpoint:
+          type: string
     DeliveryType:
       enum:
       - Online
@@ -6134,6 +6939,14 @@ components:
           type:
           - 'null'
           - boolean
+    MarkConversationReadRequest:
+      required:
+      - upToSequence
+      type: object
+      properties:
+        upToSequence:
+          type: integer
+          format: int64
     MarkPurchasePaidResponse:
       required:
       - purchase
@@ -6147,6 +6960,97 @@ components:
           $ref: '#/components/schemas/PurchasedPackageResponse'
         alreadyPaid:
           type: boolean
+    NotificationCountResponse:
+      required:
+      - updated
+      type: object
+      properties:
+        updated:
+          type: integer
+          format: int32
+    NotificationPageResponse:
+      required:
+      - items
+      - unreadCount
+      - nextCursor
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationResponse'
+        unreadCount:
+          type: integer
+          format: int32
+        nextCursor:
+          type:
+          - 'null'
+          - string
+    NotificationPreferencesResponse:
+      required:
+      - pushEnabled
+      - emailEnabled
+      - sessionRemindersEnabled
+      type: object
+      properties:
+        pushEnabled:
+          type: boolean
+        emailEnabled:
+          type: boolean
+        sessionRemindersEnabled:
+          type: boolean
+    NotificationResponse:
+      required:
+      - id
+      - type
+      - title
+      - body
+      - link
+      - subjectId
+      - createdAtUtc
+      - readAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+        subjectId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        createdAtUtc:
+          type: string
+          format: date-time
+        readAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+    NotificationType:
+      enum:
+      - SessionBooked
+      - SessionRescheduled
+      - SessionCancelled
+      - SessionReminder
+      - ChatMessage
+      - OneSessionRemaining
+      - PackageDepleted
+      - PurchaseRequested
+      - PaymentConfirmed
+      - PaymentReminder
+      - ObservationRequested
+      - ObservationAccepted
+      - ObservationDeclined
+      type: string
     ObservationRequestResponse:
       required:
       - id
@@ -6640,6 +7544,18 @@ components:
           type: array
           items:
             type: string
+    PaymentReminderResponse:
+      required:
+      - purchaseId
+      - remindedAtUtc
+      type: object
+      properties:
+        purchaseId:
+          type: string
+          format: uuid
+        remindedAtUtc:
+          type: string
+          format: date-time
     PreferencesResponse:
       required:
       - athleteListSort
@@ -6769,6 +7685,23 @@ components:
       - Pending
       - Paid
       type: string
+    PushConfigurationResponse:
+      required:
+      - publicKey
+      type: object
+      properties:
+        publicKey:
+          type: string
+    PushSubscriptionKeys:
+      required:
+      - p256dh
+      - auth
+      type: object
+      properties:
+        p256dh:
+          type: string
+        auth:
+          type: string
     RefreshRequest:
       required:
       - refreshToken
@@ -6797,6 +7730,20 @@ components:
           type:
           - 'null'
           - string
+    RequestChatUploadRequest:
+      required:
+      - kind
+      - contentType
+      - sizeBytes
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/ChatAttachmentKind'
+        contentType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
     RequestSessionNoteAttachmentUploadRequest:
       required:
       - contentType
@@ -6891,6 +7838,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PackageFeature'
+    SavePushSubscriptionRequest:
+      required:
+      - endpoint
+      - keys
+      type: object
+      properties:
+        endpoint:
+          type: string
+        keys:
+          $ref: '#/components/schemas/PushSubscriptionKeys'
     SaveSessionNoteRequest:
       required:
       - title
@@ -6903,6 +7860,42 @@ components:
         content:
           maxLength: 4000
           type: string
+    SendChatMessageRequest:
+      required:
+      - clientMessageId
+      - kind
+      - text
+      - attachmentId
+      - durationMs
+      - waveform
+      type: object
+      properties:
+        clientMessageId:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/ChatMessageKind'
+        text:
+          type:
+          - 'null'
+          - string
+        attachmentId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        durationMs:
+          type:
+          - 'null'
+          - integer
+          format: int32
+        waveform:
+          type:
+          - 'null'
+          - array
+          items:
+            type: integer
+            format: int32
     SessionNoteAttachmentResponse:
       required:
       - id
@@ -7184,6 +8177,19 @@ components:
           type: string
         phone:
           type: string
+    UpdateNotificationPreferencesRequest:
+      required:
+      - pushEnabled
+      - emailEnabled
+      - sessionRemindersEnabled
+      type: object
+      properties:
+        pushEnabled:
+          type: boolean
+        emailEnabled:
+          type: boolean
+        sessionRemindersEnabled:
+          type: boolean
     UpdatePreferencesRequest:
       required:
       - athleteListSort
@@ -7272,6 +8278,7 @@ tags:
 - name: Purchases
 - name: Finance
 - name: Dashboard
+- name: Notifications
 - name: Invitations
 - name: Athletes
 - name: Package options
@@ -7281,3 +8288,4 @@ tags:
 - name: Attendance
 - name: Observation requests
 - name: Session notes
+- name: Chat

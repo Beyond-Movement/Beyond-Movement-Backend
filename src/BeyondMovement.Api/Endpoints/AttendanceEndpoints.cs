@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Notifications;
 using System.Security.Claims;
 using BeyondMovement.Api.Attendance;
 using BeyondMovement.Infrastructure;
@@ -111,7 +112,7 @@ public static class AttendanceEndpoints
 
     private static async Task<IResult> Attend(
         Guid id, MarkAttendanceRequest request, AttendanceService service,
-        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+        ActivityNotifications notifications, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         // Validated inline rather than with a validator: the only rule is that the outcome is one
         // of two enum values, and an unmapped value has to be rejected before it reaches the
@@ -131,7 +132,13 @@ public static class AttendanceEndpoints
         var result = await service.ResolveAsync(
             coachId, actorUserId, id, request.Outcome, request.DeductSession, ct);
 
-        return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem(http);
+        if (result.IsFailure) return result.Error!.ToProblem(http);
+
+        // Only a session that consumed from the package moves it towards renewal (BR-08, BR-09).
+        if (result.Value is { ConsumedSessionCount: > 0, Package: { } package })
+            await notifications.PackageProgressAsync(package, CancellationToken.None);
+
+        return Results.Ok(result.Value);
     }
 
     private static async Task<IResult> Progress(

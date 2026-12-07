@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Notifications;
 using System.Security.Claims;
 using BeyondMovement.Api.Finance;
 using BeyondMovement.Infrastructure;
@@ -160,6 +161,18 @@ public static class PurchaseEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
 
+        admin.MapPost("/{id:guid}/remind", Remind)
+            .WithName("RemindAthleteToPay")
+            .WithSummary("Remind the athlete about a pending payment.")
+            .WithDescription(
+                "Notifies the athlete in the app, by push and by email that their package is waiting " +
+                "for their InstaPay payment. At most once per purchase per day: repeating it the same " +
+                "day returns 202 again and sends nothing more, so a double tap is harmless. " +
+                "409 PURCHASE_ALREADY_PAID when the purchase is no longer Pending.")
+            .Produces<PaymentReminderResponse>(StatusCodes.Status202Accepted)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
+
         // Both roles: the athlete needs somewhere to pay, and the Admin needs to see what the
         // athlete is being shown when they are asked about it.
         app.MapGet("/api/v1/payments/instapay-instructions", Instructions)
@@ -187,8 +200,8 @@ public static class PurchaseEndpoints
 
     private static async Task<IResult> Select(
         CreatePurchaseRequest request, IValidator<CreatePurchaseRequest> validator,
-        PurchaseCheckoutService service, ClaimsPrincipal principal, HttpContext http,
-        CancellationToken ct)
+        PurchaseCheckoutService service, ActivityNotifications notifications, ClaimsPrincipal principal,
+        HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
@@ -198,6 +211,10 @@ public static class PurchaseEndpoints
         var result = await service.SelectAsync(athleteUserId, request.PackageOptionId, ct);
 
         if (result.IsFailure) return result.Error!.ToProblem(http);
+
+        // A free package completed itself and needs nothing from the coach; a paid one waits for them.
+        if (result.Value.Purchase.Status == PurchasePaymentStatus.Pending)
+            await notifications.PurchaseRequestedAsync(result.Value.Purchase, CancellationToken.None);
 
         // 201 for a new request, 200 for a revised one. Same body either way - the athlete has
         // one pending purchase, and its id does not change when they change their mind.
@@ -253,15 +270,34 @@ public static class PurchaseEndpoints
     }
 
     private static async Task<IResult> MarkPaid(
-        Guid id, PurchaseCheckoutService service, ClaimsPrincipal principal, HttpContext http,
-        CancellationToken ct)
+        Guid id, PurchaseCheckoutService service, ActivityNotifications notifications, ClaimsPrincipal principal,
+        HttpContext http, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out var actorUserId, out var coachId))
             return Results.Unauthorized();
 
         var result = await service.MarkPaidAsync(coachId, id, actorUserId, ct);
 
-        return result.IsSuccess ? Results.Ok(result.Value) : result.Error!.ToProblem(http);
+        if (result.IsFailure) return result.Error!.ToProblem(http);
+
+        if (!result.Value.AlreadyPaid)
+            await notifications.PaymentConfirmedAsync(result.Value.Purchase, result.Value.Package, CancellationToken.None);
+
+        return Results.Ok(result.Value);
+    }
+
+    private static async Task<IResult> Remind(
+        Guid id, PurchaseReader reader, ActivityNotifications notifications, IClock clock,
+        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    {
+        if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
+
+        var purchase = await reader.GetAsync(coachId, id, ct);
+        if (purchase is null) return FinanceErrors.PurchaseNotFound.ToProblem(http);
+        if (purchase.Status != PurchasePaymentStatus.Pending) return FinanceErrors.PurchaseAlreadyPaid.ToProblem(http);
+
+        await notifications.PaymentReminderAsync(purchase, CancellationToken.None);
+        return Results.Accepted(value: new PaymentReminderResponse(purchase.Id, clock.UtcNow));
     }
 
     /// <summary>
@@ -292,3 +328,5 @@ public static class PurchaseEndpoints
     private static string? NullIfBlank(string value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
+
+public sealed record PaymentReminderResponse(Guid PurchaseId, DateTime RemindedAtUtc);

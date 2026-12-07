@@ -282,6 +282,52 @@ public static class EmailTemplates
         return new EmailMessage(to, subject, Wrap("Set a new Beyond Movement password.", content, branding), WrapText(text, branding));
     }
 
+    /// <summary>
+    /// An in-app notification, also sent by email — only the important ones: a package nearly or
+    /// fully used, a payment reminder or confirmation, and a purchase waiting for the coach.
+    /// <para>
+    /// <paramref name="appLink"/> is the absolute address of the related screen, or null when no
+    /// app address is configured; then the email says what happened and links nowhere, because a
+    /// button to an unconfigured address reads as broken.
+    /// </para>
+    /// </summary>
+    public static EmailMessage Notification(
+        string to, string title, string body, string? appLink, EmailBranding? branding = null)
+    {
+        branding ??= EmailBranding.None;
+
+        var button = appLink is null ? string.Empty : ActionButton(appLink, "Open the app");
+
+        var content = $$"""
+              <tr>
+                <td class="px" style="padding:44px 40px 0 40px;">
+                  <h1 class="h1" style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:32px;line-height:38px;mso-line-height-rule:exactly;letter-spacing:-1px;color:{{Ink}};font-weight:bold;">{{Encode(title)}}</h1>
+                  <p style="margin:20px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:26px;mso-line-height-rule:exactly;color:{{Body}};">{{Encode(body)}}</p>
+                </td>
+              </tr>
+
+            {{button}}
+
+              <tr>
+                <td class="px" style="padding:36px 40px 40px 40px;">
+                  <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:{{Muted}};">You can turn these emails off in the app: Profile &rarr; Notifications.</p>
+                </td>
+              </tr>
+            """;
+
+        var open = appLink is null ? string.Empty : $"\n\nOpen the app:\n{appLink}";
+
+        var text = $"""
+            {title}
+
+            {body}{open}
+
+            You can turn these emails off in the app: Profile > Notifications.
+            """;
+
+        return new EmailMessage(to, title, Wrap(body, content, branding), WrapText(text, branding));
+    }
+
     // ---------------------------------------------------------------- pieces
 
     /// <summary>
@@ -302,8 +348,8 @@ public static class EmailTemplates
                """;
 
     /// <summary>
-    /// Used only by the password reset, where the link is the entire purpose of the message.
-    /// The invitation deliberately has no button: the code is what the athlete needs, and a
+    /// Used by the password reset, where the link is the entire purpose of the message, and by
+    /// notification emails when an app address is configured. The invitation deliberately has no button: the code is what the athlete needs, and a
     /// button pointing at a domain that does not resolve reads as broken, or as phishing.
     /// </summary>
     private static string ActionButton(string url, string label) =>
