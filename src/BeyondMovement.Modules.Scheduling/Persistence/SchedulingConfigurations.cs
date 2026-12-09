@@ -89,6 +89,7 @@ public sealed class SchedulingChangeConfiguration : IEntityTypeConfiguration<Sch
     {
         b.ToTable("SchedulingChanges"); b.HasKey(x => x.Id);
         b.Property(x => x.Type).HasConversion<string>().HasMaxLength(30).IsRequired();
+        b.Property(x => x.ChangedBy).HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(x => x.DedupKey).HasMaxLength(1000).IsRequired();
         b.HasIndex(x => x.DedupKey).IsUnique();
         b.HasIndex(x => new { x.PublishedAtUtc, x.OccurredAtUtc });

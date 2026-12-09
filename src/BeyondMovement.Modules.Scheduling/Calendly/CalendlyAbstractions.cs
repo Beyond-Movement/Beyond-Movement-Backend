@@ -35,8 +35,9 @@ public interface ICalendlyWebhookParser
     CalendlyWebhookEnvelope Parse(string json);
 }
 
+/// <param name="CancelerType">Calendly's <c>cancellation.canceler_type</c>: <c>invitee</c> or <c>host</c>.</param>
 public sealed record CalendlyWebhookEnvelope(string EventType, string IdempotencyKey,
-    CalendlyInvitee Invitee, string? CancellationReason);
+    CalendlyInvitee Invitee, string? CancellationReason, string? CancelerType = null);
 
 public enum CalendlyFailureKind { Unavailable, RateLimited, Unauthorized, Forbidden, NotFound, Validation, MalformedResponse }
 public sealed class CalendlyApiException(CalendlyFailureKind kind, string message,

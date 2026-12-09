@@ -7,6 +7,99 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Rescheduling in the app, and counters of the athlete's own changes
+
+**Additive.** Athletes, and the Admin, can now move a session without Calendly's reschedule page.
+The coach sees how often an athlete cancels or reschedules.
+
+### `POST /api/v1/sessions/{id}/reschedule`
+
+**How to use it**
+1. Take the session's new **`eventTypeId`** (null for an observation).
+2. Pick a time from `GET /scheduling/session-types/{eventTypeId}/availability`.
+3. Send `{ startUtc, timeZone, locationKind?, location? }`, exactly as for a booking, with an
+   `Idempotency-Key` header.
+
+**What happens**
+- The new time is booked first, then the old one is cancelled in Calendly. If the old one can't be
+  cancelled, the new booking is undone and the call answers `503`, with nothing changed.
+- `201` returns the **new** session, with a new id. The old one becomes `Cancelled` with the reason
+  "Rescheduled".
+- The coach is notified "Session rescheduled" (the person who moved it is not).
+- A retry with the same key returns the same new session.
+
+**Errors**
+- `409 CHANGE_WINDOW_CLOSED`: an athlete inside 24 hours. The Admin is never bound by it.
+- `409 SESSION_NOT_RESCHEDULABLE`: the session is not scheduled, or is an observation.
+- `409 SLOT_UNAVAILABLE`: the time has gone.
+
+`GET /scheduling/session-types` and `/availability` are now open to the Admin too, so the coach
+moves sessions the same way. Use this instead of opening Calendly's reschedule link
+(`GET /sessions/{id}/reschedule`), which still works but bypasses the rule and is counted as the
+athlete's change.
+
+### `GET /api/v1/athletes/{id}/session-changes` (Admin)
+
+```jsonc
+{
+  "cancellations": { "total": 2, "thisPackage": 1, "late": 1, "outsideApp": 1 },
+  "reschedules":   { "total": 3, "thisPackage": 2, "late": 0, "outsideApp": 0 },
+  "packageStartedAtUtc": "2026-11-02T10:00:00Z"
+}
+```
+
+- **Only the athlete's own changes count**, never the coach's.
+- `late`: made within 24 hours of the session.
+- `outsideApp`: made through Calendly's own email links. Calendly now reports whether the invitee
+  or the host cancelled.
+- `thisPackage`: counts since the athlete's latest package began.
+- Changes made since notifications went live are included. Earlier ones can't be attributed.
+
+### The coach's notifications say how
+
+A late change by the athlete is titled **"Late cancellation"** or **"Late reschedule"**. One made
+through Calendly ends "- through Calendly, not the app." It is flagged and counted only: no session
+is deducted.
+
+### Fixed on the way
+
+A reschedule on Calendly's own page used to record both a cancellation and a reschedule, which
+notified "Session cancelled" before "Session rescheduled". Now it is one reschedule.
+
+---
+
+## Availability answers a window that has already begun
+
+**Behaviour change, no shape change.** `GET /scheduling/session-types/{id}/availability`
+used to refuse with `400 AVAILABILITY_RANGE_INVALID` any `fromUtc` in the past. The app fixes its
+window when the Book screen opens, so a fetch made later, such as the refresh straight after a
+successful booking, was refused, and the athlete saw an error next to their confirmed booking.
+
+- A window that has **already begun** is now answered from now. Past slots are never offered.
+- Still refused: a window that ends in the past, is backwards, spans more than 7 days, or has no
+  UTC offset.
+- Slots are also returned faster: the two Calendly calls behind it now run together.
+
+---
+
+## Athletes may cancel or reschedule only up to 24 hours before a session
+
+**Additive field, new refusal.** Every session now carries
+`athleteChangeDeadlineUtc`, which is the start minus 24 hours.
+
+- `POST /api/v1/sessions/{id}/cancel` and `GET /api/v1/sessions/{id}/reschedule` answer
+  **`409 CHANGE_WINDOW_CLOSED`** when an **athlete** calls them after that deadline. Nothing is
+  changed in Calendly or here.
+- The Admin is never bound by it.
+- Cancelling an already-cancelled session still succeeds, inside the window too, so a repeated
+  tap stays harmless.
+
+The app should hide Cancel and Reschedule for the athlete once `now >= athleteChangeDeadlineUtc`
+and say why. Calendly's own emailed cancel and reschedule links bypass this API, so set the same
+minimum notice in Calendly's event settings.
+
+---
+
 ## Notifications and chat
 
 **Additive. No existing shape changed.** Seventeen new routes, plus notifications raised by things

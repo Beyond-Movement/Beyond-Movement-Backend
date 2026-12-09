@@ -61,8 +61,16 @@ public sealed class CalendlySynchronizationJobs(
                     x.CalendlyInviteeUri == envelope.Invitee.Uri ||
                     (envelope.Invitee.OldInviteeUri != null && x.CalendlyInviteeUri == envelope.Invitee.OldInviteeUri), ct);
                 if (session is null) await RecordUnmatched(envelope.Invitee, "Cancellation has no local session.", ct);
-                else if (session.Cancel(clock.UtcNow, envelope.CancellationReason))
-                    await AddChange(session, SchedulingChangeType.Cancelled, envelope.Invitee.Uri, ct);
+                else
+                {
+                    var start = session.ScheduledStartUtc;
+                    // A reschedule on Calendly's page arrives as "cancelled" for the old time and
+                    // then "created" for the new one. Only the second is the change; recording the
+                    // first too would notify a cancellation and count one.
+                    if (session.Cancel(clock.UtcNow, envelope.CancellationReason) && !envelope.Invitee.Rescheduled)
+                        await AddChange(session, SchedulingChangeType.Cancelled, envelope.Invitee.Uri, ct,
+                            ActorOf(envelope.CancelerType), SchedulingService.IsLate(start, clock.UtcNow));
+                }
             }
             else if (envelope.EventType == "invitee.created")
             {
@@ -120,8 +128,14 @@ public sealed class CalendlySynchronizationJobs(
                     (invitee.OldInviteeUri != null && x.CalendlyInviteeUri == invitee.OldInviteeUri), ct);
                 if (string.Equals(invitee.Status, "canceled", StringComparison.OrdinalIgnoreCase))
                 {
+                    var start = local?.ScheduledStartUtc;
                     if (local is not null && local.Cancel(clock.UtcNow, "Calendly reconciliation"))
-                    { await AddChange(local, SchedulingChangeType.Cancelled, invitee.Uri, ct); cancelled++; }
+                    {
+                        // A missed webhook: who cancelled is no longer knowable.
+                        await AddChange(local, SchedulingChangeType.Cancelled, invitee.Uri, ct, SchedulingActor.Unknown,
+                            SchedulingService.IsLate(start!.Value, clock.UtcNow));
+                        cancelled++;
+                    }
                     continue;
                 }
                 try
@@ -174,10 +188,20 @@ public sealed class CalendlySynchronizationJobs(
                 invitee.EventTypeUri, invitee.Email, reason, clock.UtcNow));
     }
 
-    private async Task AddChange(Session session, SchedulingChangeType type, string providerIdentity, CancellationToken ct)
+    private async Task AddChange(Session session, SchedulingChangeType type, string providerIdentity, CancellationToken ct,
+        SchedulingActor changedBy, bool late)
     {
         var key = $"session:{session.Id}:{type}:{providerIdentity}";
         if (!await db.SchedulingChanges.AnyAsync(x => x.DedupKey == key, ct))
-            db.SchedulingChanges.Add(SchedulingChange.Record(session.Id, type, providerIdentity, clock.UtcNow));
+            db.SchedulingChanges.Add(SchedulingChange.Record(session.Id, type, providerIdentity, clock.UtcNow,
+                changedBy: changedBy, late: late));
     }
+
+    /// <summary>Calendly's canceler_type: the invitee is the athlete, the host is the coach.</summary>
+    private static SchedulingActor ActorOf(string? cancelerType) => cancelerType?.ToLowerInvariant() switch
+    {
+        "invitee" => SchedulingActor.Athlete,
+        "host" => SchedulingActor.Coach,
+        _ => SchedulingActor.Unknown
+    };
 }
