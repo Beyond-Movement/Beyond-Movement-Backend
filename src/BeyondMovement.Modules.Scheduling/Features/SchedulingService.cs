@@ -34,13 +34,24 @@ public sealed class SchedulingService(
     {
         var mapping = _options.FindById(eventTypeId);
         if (mapping is null) return Result<IReadOnlyList<AvailableSlot>>.Failure(SchedulingErrors.EventTypeInvalid);
-        if (fromUtc.Kind != DateTimeKind.Utc || toUtc.Kind != DateTimeKind.Utc || fromUtc < clock.UtcNow || fromUtc >= toUtc
+        var now = clock.UtcNow;
+        if (fromUtc.Kind != DateTimeKind.Utc || toUtc.Kind != DateTimeKind.Utc || fromUtc >= toUtc || toUtc <= now
             || toUtc - fromUtc > TimeSpan.FromDays(SchedulingErrors.MaxAvailabilityDays))
             return Result<IReadOnlyList<AvailableSlot>>.Failure(SchedulingErrors.AvailabilityRangeInvalid);
+
+        // A window that has already begun - this week, asked for from its first day, or from a
+        // moment the app fixed a few seconds or minutes ago - is answered from now. Refusing it
+        // made the athlete's screen show an error straight after a successful booking.
+        if (fromUtc < now) fromUtc = now;
         try
         {
-            var eventType = await calendly.GetEventTypeAsync(mapping.Uri, ct);
-            var slots = await calendly.GetAvailableTimesAsync(mapping.Uri, fromUtc, toUtc, ct);
+            // Independent calls, made together: the athlete waits for the slower of the two
+            // rather than both in turn, which was most of the lag when browsing weeks.
+            var eventTypeTask = calendly.GetEventTypeAsync(mapping.Uri, ct);
+            var slotsTask = calendly.GetAvailableTimesAsync(mapping.Uri, fromUtc, toUtc, ct);
+            await Task.WhenAll(eventTypeTask, slotsTask);
+            var eventType = await eventTypeTask;
+            var slots = await slotsTask;
             return Result<IReadOnlyList<AvailableSlot>>.Success(slots
                 .Select(x => new AvailableSlot(x.StartUtc, x.StartUtc.AddMinutes(eventType.DurationMinutes))).ToArray());
         }

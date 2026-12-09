@@ -55,8 +55,10 @@ public static class SchedulingEndpoints
             .WithSummary("Bookable start times for one session type, in a UTC window.")
             .WithDescription(
                 "fromUtc and toUtc are both required, must both carry a UTC offset (Z), must be in " +
-                "the future and in order, and may span at most 7 days - anything else is 400 " +
-                "AVAILABILITY_RANGE_INVALID rather than a silently clamped range. Seven is " +
+                "order, must end in the future, and may span at most 7 days - anything else is 400 " +
+                "AVAILABILITY_RANGE_INVALID. A window that has already begun is answered from now: " +
+                "slots in the past are never offered, and asking for this week from its first day " +
+                "is not an error. Seven is " +
                 "Calendly's own limit on an availability query, not a choice made here: ask for a " +
                 "month a week at a time. Each slot carries " +
                 "startUtc and endUtc, the end computed from the session type's duration, so the " +

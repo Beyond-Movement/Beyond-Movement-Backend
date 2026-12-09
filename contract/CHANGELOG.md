@@ -7,6 +7,20 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Availability answers a window that has already begun
+
+**Behaviour change, no shape change.** `GET /scheduling/session-types/{id}/availability`
+used to refuse with `400 AVAILABILITY_RANGE_INVALID` any `fromUtc` in the past. The app fixes its
+window when the Book screen opens, so a fetch made later, such as the refresh straight after a
+successful booking, was refused, and the athlete saw an error next to their confirmed booking.
+
+- A window that has **already begun** is now answered from now. Past slots are never offered.
+- Still refused: a window that ends in the past, is backwards, spans more than 7 days, or has no
+  UTC offset.
+- Slots are also returned faster: the two Calendly calls behind it now run together.
+
+---
+
 ## Athletes may cancel or reschedule only up to 24 hours before a session
 
 **Additive field, new refusal.** Every session now carries
