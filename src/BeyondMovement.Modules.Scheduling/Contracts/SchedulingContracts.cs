@@ -22,10 +22,16 @@ public sealed record CancelSessionRequest(string? Reason);
 /// report. The schema cannot state that condition, so it is stated here: a null on an Observation
 /// is a contract violation, not a "no".
 /// </param>
+/// <param name="AthleteChangeDeadlineUtc">
+/// The last moment the athlete may cancel or reschedule: 24 hours before the start. After it the
+/// athlete's cancel and reschedule calls answer 409 CHANGE_WINDOW_CLOSED, so the app hides both
+/// actions. The coach is never bound by it.
+/// </param>
 public sealed record SessionResponse(Guid Id, Guid AthleteProfileId, string AthleteName,
     DateTime StartUtc, DateTime EndUtc,
     int DurationMinutes, DeliveryType DeliveryType, SessionStatus Status, string? LocationOrPlatform,
-    string? MeetingUrl, string? RescheduleUrl, bool? ObservationDeductsSession);
+    string? MeetingUrl, string? RescheduleUrl, bool? ObservationDeductsSession,
+    DateTime AthleteChangeDeadlineUtc);
 public sealed record SessionPage(IReadOnlyList<SessionResponse> Items, string? NextCursor);
 
 /// <summary>
@@ -39,7 +45,18 @@ public static class SessionMapping
     public static SessionResponse ToResponse(this Session x, string athleteName) => new(x.Id,
         x.AthleteProfileId, athleteName,
         x.ScheduledStartUtc, x.ScheduledEndUtc, x.DurationMinutes, x.DeliveryType, x.Status,
-        x.LocationOrPlatform, x.MeetingUrl, x.RescheduleUrl, x.ObservationDeductsSession);
+        x.LocationOrPlatform, x.MeetingUrl, x.RescheduleUrl, x.ObservationDeductsSession,
+        x.ScheduledStartUtc - AthleteChangeCutoff);
+
+    /// <summary>
+    /// How close to the start an athlete may still cancel or reschedule. The client's rule: up to
+    /// 24 hours before. Changing it changes the contract's deadline field with it.
+    /// </summary>
+    public static readonly TimeSpan AthleteChangeCutoff = TimeSpan.FromHours(24);
+
+    /// <summary>Whether an athlete may still cancel or reschedule this session.</summary>
+    public static bool AthleteMayChange(this Session x, DateTime nowUtc) =>
+        nowUtc < x.ScheduledStartUtc - AthleteChangeCutoff;
 }
 
 /// <summary>

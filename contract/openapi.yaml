@@ -2525,7 +2525,10 @@ paths:
         is 503 with nothing changed. Returns the updated session with status Cancelled,
         so the client can replace its copy from the response without re-reading. Cancelling
         an already-cancelled session succeeds and returns it unchanged, which makes
-        a repeated tap safe. reason is optional and is passed on to Calendly.'
+        a repeated tap safe. reason is optional and is passed on to Calendly. ATHLETES
+        may cancel only until athleteChangeDeadlineUtc, 24 hours before the start;
+        after it this answers 409 CHANGE_WINDOW_CLOSED and nothing changes. The Admin
+        may cancel at any time.'
       operationId: CancelSession
       parameters:
       - name: id
@@ -2559,6 +2562,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
         '503':
           description: Service Unavailable
           content:
@@ -2576,7 +2585,9 @@ paths:
         in Calendly, not here, and reaches this API as a webhook, so re-read the session
         afterwards rather than assuming the new time. 404 SESSION_NOT_FOUND covers
         all three of an unknown id, someone else's session, and a session Calendly
-        gave no reschedule link for.
+        gave no reschedule link for. ATHLETES get the link only until athleteChangeDeadlineUtc,
+        24 hours before the start; after it this answers 409 CHANGE_WINDOW_CLOSED.
+        The Admin always gets it.
       operationId: GetSessionRescheduleUrl
       parameters:
       - name: id
@@ -2592,6 +2603,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RescheduleUrlResponse'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
         '401':
           description: Unauthorized
           content:
@@ -8049,6 +8066,7 @@ components:
       - meetingUrl
       - rescheduleUrl
       - observationDeductsSession
+      - athleteChangeDeadlineUtc
       type: object
       properties:
         id:
@@ -8095,6 +8113,9 @@ components:
             no such choice to report. The schema cannot express that condition, so
             it is stated here: a null on an Observation is a contract violation, not
             a "no".'
+        athleteChangeDeadlineUtc:
+          type: string
+          format: date-time
     SessionStatus:
       enum:
       - Scheduled

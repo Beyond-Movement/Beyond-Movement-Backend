@@ -169,10 +169,14 @@ public static class SchedulingEndpoints
                 "changed. Returns the updated session with status Cancelled, so the client can " +
                 "replace its copy from the response without re-reading. Cancelling an " +
                 "already-cancelled session succeeds and returns it unchanged, which makes a " +
-                "repeated tap safe. reason is optional and is passed on to Calendly.")
+                "repeated tap safe. reason is optional and is passed on to Calendly. " +
+                "ATHLETES may cancel only until athleteChangeDeadlineUtc, 24 hours before the start; " +
+                "after it this answers 409 CHANGE_WINDOW_CLOSED and nothing changes. The Admin may " +
+                "cancel at any time.")
             .Produces<SessionResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         sessions.MapGet("/{id:guid}/reschedule", Reschedule)
@@ -182,8 +186,11 @@ public static class SchedulingEndpoints
                 "Open url in a browser or web view; rescheduling itself happens in Calendly, not " +
                 "here, and reaches this API as a webhook, so re-read the session afterwards rather " +
                 "than assuming the new time. 404 SESSION_NOT_FOUND covers all three of an unknown " +
-                "id, someone else's session, and a session Calendly gave no reschedule link for.")
+                "id, someone else's session, and a session Calendly gave no reschedule link for. " +
+                "ATHLETES get the link only until athleteChangeDeadlineUtc, 24 hours before the " +
+                "start; after it this answers 409 CHANGE_WINDOW_CLOSED. The Admin always gets it.")
             .Produces<RescheduleUrlResponse>()
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
@@ -304,10 +311,15 @@ public static class SchedulingEndpoints
     }
 
     private static async Task<IResult> Cancel(Guid id, CancelSessionRequest request, SchedulingService service,
-        AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+        AppDbContext db, IClock clock, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var session = await OwnedSession(id, db, principal, ct, tracked: true);
         if (session is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+
+        // Athletes may change a session only up to 24 hours before it; the coach always may.
+        // An already-cancelled session is left to CancelAsync, so a repeated tap stays a success.
+        if (IsAthlete(principal) && session.Status == SessionStatus.Scheduled && !session.AthleteMayChange(clock.UtcNow))
+            return SchedulingErrors.ChangeWindowClosed.ToProblem(http);
 
         // Read the name before cancelling, so an unresolvable athlete is a 404 rather than a
         // session cancelled in Calendly and then reported as not found.
@@ -319,12 +331,17 @@ public static class SchedulingEndpoints
         return result.IsSuccess ? Results.Ok(session.ToResponse(athleteName)) : result.Error!.ToProblem(http);
     }
 
-    private static async Task<IResult> Reschedule(Guid id, AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> Reschedule(Guid id, AppDbContext db, IClock clock, ClaimsPrincipal principal,
+        HttpContext http, CancellationToken ct)
     {
         var session = await OwnedSession(id, db, principal, ct);
         if (session?.RescheduleUrl is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+        if (IsAthlete(principal) && !session.AthleteMayChange(clock.UtcNow))
+            return SchedulingErrors.ChangeWindowClosed.ToProblem(http);
         return Results.Ok(new RescheduleUrlResponse(session.RescheduleUrl));
     }
+
+    private static bool IsAthlete(ClaimsPrincipal principal) => principal.IsInRole(nameof(UserRole.Athlete));
 
     private static async Task<IResult> ReceiveWebhook(HttpRequest request, AppDbContext db,
         ICalendlyWebhookVerifier verifier, ICalendlyWebhookParser parser, ISchedulingJobScheduler scheduler,

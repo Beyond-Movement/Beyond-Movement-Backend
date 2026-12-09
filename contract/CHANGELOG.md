@@ -7,6 +7,24 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Athletes may cancel or reschedule only up to 24 hours before a session
+
+**Additive field, new refusal.** Every session now carries
+`athleteChangeDeadlineUtc`, which is the start minus 24 hours.
+
+- `POST /api/v1/sessions/{id}/cancel` and `GET /api/v1/sessions/{id}/reschedule` answer
+  **`409 CHANGE_WINDOW_CLOSED`** when an **athlete** calls them after that deadline. Nothing is
+  changed in Calendly or here.
+- The Admin is never bound by it.
+- Cancelling an already-cancelled session still succeeds, inside the window too, so a repeated
+  tap stays harmless.
+
+The app should hide Cancel and Reschedule for the athlete once `now >= athleteChangeDeadlineUtc`
+and say why. Calendly's own emailed cancel and reschedule links bypass this API, so set the same
+minimum notice in Calendly's event settings.
+
+---
+
 ## Notifications and chat
 
 **Additive. No existing shape changed.** Seventeen new routes, plus notifications raised by things
