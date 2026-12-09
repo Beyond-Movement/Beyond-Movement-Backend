@@ -119,7 +119,9 @@ public sealed class ActivityNotifications(
             await publisher.PublishAsync(new NotificationDraft(
                 coach.UserId, NotificationType.ObservationRequested,
                 "Observation requested",
-                $"{athlete.Name} asked to be observed {NotificationText.When(request.RequestedStartUtc, coach.TimeZone, clock.UtcNow)}.",
+                request.Kind == ObservationKind.Online
+                    ? $"{athlete.Name} asked for an online observation {NotificationText.When(request.RequestedStartUtc, coach.TimeZone, clock.UtcNow)}."
+                    : $"{athlete.Name} asked you to observe their match {NotificationText.When(request.RequestedStartUtc, coach.TimeZone, clock.UtcNow)} at {request.Location}.",
                 NotificationLinks.AdminObservationRequest(request.Id), request.Id,
                 $"observation-request:{request.Id}:created"), ct);
         });

@@ -59,6 +59,9 @@ public sealed class Session
     /// </summary>
     public bool? ObservationDeductsSession { get; private set; }
 
+    /// <summary>An observation's kind, match or online; null for every other session.</summary>
+    public ObservationKind? ObservationKind { get; private set; }
+
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
     public uint Version { get; private set; }
@@ -151,8 +154,10 @@ public sealed class Session
     /// default, because inferring one is exactly what BR-07 used to do.
     /// </param>
     public static Session CreateObservation(Guid coachId, Guid athleteProfileId, DateTime startUtc,
-        DateTime endUtc, string? locationOrPlatform, bool deductsSession, DateTime nowUtc) => new()
+        DateTime endUtc, string? locationOrPlatform, bool deductsSession, DateTime nowUtc,
+        ObservationKind kind = Domain.ObservationKind.Match) => new()
         {
+            ObservationKind = kind,
             CoachId = coachId,
             AthleteProfileId = athleteProfileId,
             ScheduledStartUtc = EnsureUtc(startUtc),

@@ -1492,6 +1492,11 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1666,6 +1671,10 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.Property<bool?>("ObservationDeductsSession")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("ObservationKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<Guid?>("PackageId")
                         .HasColumnType("uuid");

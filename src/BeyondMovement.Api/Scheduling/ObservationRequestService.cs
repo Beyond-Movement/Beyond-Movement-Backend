@@ -45,7 +45,7 @@ public sealed class ObservationRequestService(AppDbContext db, IClock clock, IAu
         var observationRequest = ObservationRequest.Create(
             coachId, athleteProfileId, request.RequestedStartUtc,
             request.RequestedDurationMinutes ?? ObservationRequest.DefaultDurationMinutes,
-            request.Location, request.Details, clock.UtcNow);
+            request.Location, request.Details, clock.UtcNow, request.Kind ?? ObservationKind.Match);
 
         db.ObservationRequests.Add(observationRequest);
         await db.SaveChangesAsync(ct);
@@ -63,7 +63,7 @@ public sealed class ObservationRequestService(AppDbContext db, IClock clock, IAu
         var revised = request.Revise(
             revision.RequestedStartUtc,
             revision.RequestedDurationMinutes ?? ObservationRequest.DefaultDurationMinutes,
-            revision.Location, revision.Details, clock.UtcNow);
+            revision.Location, revision.Details, clock.UtcNow, revision.Kind);
 
         if (revised.IsFailure) return revised;
 
@@ -155,7 +155,7 @@ public sealed class ObservationRequestService(AppDbContext db, IClock clock, IAu
         var session = Session.CreateObservation(
             observationRequest.CoachId, observationRequest.AthleteProfileId,
             observationRequest.RequestedStartUtc, observationRequest.RequestedEndUtc,
-            observationRequest.Location, request.DeductSession!.Value, now);
+            observationRequest.Location, request.DeductSession!.Value, now, observationRequest.Kind);
 
         db.Sessions.Add(session);
 
