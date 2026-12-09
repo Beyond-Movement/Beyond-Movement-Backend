@@ -186,6 +186,7 @@ builder.Services.AddScoped<CompleteProfileHandler>();
 builder.Services.AddScoped<SportCatalogueHandler>();
 builder.Services.AddScoped<SetAccountStatusHandler>();
 builder.Services.AddScoped<AthleteDirectory>();
+builder.Services.AddScoped<SessionChangeCounters>();
 
 // --- packages module ---------------------------------------------------
 builder.Services.AddScoped<IPackagesDbContext>(sp => sp.GetRequiredService<AppDbContext>());

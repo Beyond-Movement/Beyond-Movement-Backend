@@ -30,9 +30,8 @@ public static class SchedulingEndpoints
         var booking = app.MapGroup("/api/v1/scheduling").WithTags("Scheduling");
 
         booking.MapGet("/session-types", GetTypes)
-            .RequireAuthorization("AthleteOnly")
             .WithName("GetBookableSessionTypes")
-            .WithSummary("The session types the athlete may book.")
+            .WithSummary("The session types the athlete may book, or a session may be moved to.")
             .WithDescription(
                 "Read live from Calendly on every call, and filtered twice: the event type must be " +
                 "active in Calendly and mapped in this API's configuration, so a paused or unmapped " +
@@ -50,7 +49,6 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         booking.MapGet("/session-types/{eventTypeId}/availability", GetAvailability)
-            .RequireAuthorization("AthleteOnly")
             .WithName("GetSessionTypeAvailability")
             .WithSummary("Bookable start times for one session type, in a UTC window.")
             .WithDescription(
@@ -177,6 +175,26 @@ public static class SchedulingEndpoints
                 "cancel at any time.")
             .Produces<SessionResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
+
+        sessions.MapPost("/{id:guid}/reschedule", RescheduleInApp)
+            .WithName("RescheduleSession")
+            .WithSummary("Move a session to a new time, in the app.")
+            .WithDescription(
+                "Pick the new time from GET /scheduling/session-types/{eventTypeId}/availability with the " +
+                "session's eventTypeId, then send startUtc, timeZone, and locationKind/location exactly " +
+                "as for a booking. Requires an Idempotency-Key header; retrying with the same key " +
+                "returns the session the first attempt created. The new time is booked first and the " +
+                "old one cancelled second; if the old one cannot be cancelled the new booking is " +
+                "undone and nothing changes. Returns 201 with the NEW session (a new id): the old one " +
+                "becomes Cancelled. ATHLETES may move a session only until athleteChangeDeadlineUtc " +
+                "(409 CHANGE_WINDOW_CLOSED); the Admin always may. 409 SESSION_NOT_RESCHEDULABLE for a " +
+                "session that is not scheduled or was never booked through Calendly (observations); " +
+                "409 SLOT_UNAVAILABLE when the time has gone.")
+            .Produces<SessionResponse>(StatusCodes.Status201Created)
+            .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
@@ -329,7 +347,8 @@ public static class SchedulingEndpoints
         if (athleteName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
 
         principal.TryGetUserId(out var actorUserId);
-        var result = await service.CancelAsync(session, request.Reason, actorUserId, ct);
+        var result = await service.CancelAsync(session, request.Reason, actorUserId, ct,
+            IsAthlete(principal) ? SchedulingActor.Athlete : SchedulingActor.Coach);
         return result.IsSuccess ? Results.Ok(session.ToResponse(athleteName)) : result.Error!.ToProblem(http);
     }
 
@@ -344,6 +363,37 @@ public static class SchedulingEndpoints
     }
 
     private static bool IsAthlete(ClaimsPrincipal principal) => principal.IsInRole(nameof(UserRole.Athlete));
+
+    private static async Task<IResult> RescheduleInApp(Guid id, RescheduleSessionRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        SchedulingService service, AppDbContext db, IClock clock, ClaimsPrincipal principal, HttpContext http,
+        CancellationToken ct)
+    {
+        var key = idempotencyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxIdempotencyKeyLength)
+            return SchedulingErrors.IdempotencyKeyRequired.ToProblem(http);
+        if (string.IsNullOrWhiteSpace(request.TimeZone)) return SchedulingErrors.TimeZoneInvalid.ToProblem(http);
+        if (!principal.TryGetUserId(out var actorUserId)) return Results.Unauthorized();
+
+        var session = await OwnedSession(id, db, principal, ct, tracked: true);
+        if (session is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+
+        var athlete = await (from p in db.AthleteProfiles.AsNoTracking()
+                             join u in db.Users.AsNoTracking() on p.UserId equals u.Id
+                             where p.Id == session.AthleteProfileId
+                             select new { u.FullName, u.Email }).SingleOrDefaultAsync(ct);
+        if (athlete?.FullName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+
+        var athleteActing = IsAthlete(principal);
+        if (athleteActing && session.Status == SessionStatus.Scheduled && !session.AthleteMayChange(clock.UtcNow))
+            return SchedulingErrors.ChangeWindowClosed.ToProblem(http);
+
+        var result = await service.RescheduleAsync(session, athlete.FullName, athlete.Email, key, request, actorUserId,
+            athleteActing ? SchedulingActor.Athlete : SchedulingActor.Coach, ct);
+        return result.IsSuccess
+            ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value)
+            : result.Error!.ToProblem(http);
+    }
 
     private static async Task<IResult> ReceiveWebhook(HttpRequest request, AppDbContext db,
         ICalendlyWebhookVerifier verifier, ICalendlyWebhookParser parser, ISchedulingJobScheduler scheduler,

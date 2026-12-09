@@ -112,6 +112,16 @@ public sealed class SchedulingChangeNotificationJob(
                 : (NotificationType.SessionCancelled, "Session cancelled", $"Your {kind} on {when} was cancelled.")
         };
 
+        // The coach hears how the athlete changed it: inside 24 hours, or around the app through
+        // Calendly's own email links. Flagged and counted - no penalty is applied.
+        if (forCoach && change.ChangedBy == SchedulingActor.Athlete && change.Type != SchedulingChangeType.Booked)
+        {
+            if (change.Late)
+                title = change.Type == SchedulingChangeType.Cancelled ? "Late cancellation" : "Late reschedule";
+            if (!change.ViaApp)
+                body = body.TrimEnd('.') + " - through Calendly, not the app.";
+        }
+
         return new NotificationDraft(recipient.UserId, type, title, body,
             NotificationLinks.Session(recipient, session.Id), session.Id, $"scheduling-change:{change.Id}");
     }

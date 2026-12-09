@@ -1397,6 +1397,40 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/athletes/{id}/session-changes:
+    get:
+      tags:
+      - Athletes
+      summary: How often the athlete cancelled or rescheduled sessions themselves.
+      description: Two counters, cancellations and reschedules, each with total (all
+        time) and thisPackage (since packageStartedAtUtc, the start of their latest
+        package; 0 when they have none). late counts those made within 24 hours of
+        the session; outsideApp those made through Calendly's own email links rather
+        than the app. Only the athlete's own changes count - never the coach's - and
+        only from when authorship began to be recorded.
+      operationId: GetAthleteSessionChanges
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionChangeCountersResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/athletes/{id}/pause:
     post:
       tags:
@@ -2142,7 +2176,7 @@ paths:
     get:
       tags:
       - Scheduling
-      summary: The session types the athlete may book.
+      summary: The session types the athlete may book, or a session may be moved to.
       description: 'Read live from Calendly on every call, and filtered twice: the
         event type must be active in Calendly and mapped in this API''s configuration,
         so a paused or unmapped type never reaches the app. id is the Calendly event
@@ -2579,6 +2613,72 @@ paths:
       security:
       - bearerAuth: []
   /api/v1/sessions/{id}/reschedule:
+    post:
+      tags:
+      - Sessions
+      summary: Move a session to a new time, in the app.
+      description: 'Pick the new time from GET /scheduling/session-types/{eventTypeId}/availability
+        with the session''s eventTypeId, then send startUtc, timeZone, and locationKind/location
+        exactly as for a booking. Requires an Idempotency-Key header; retrying with
+        the same key returns the session the first attempt created. The new time is
+        booked first and the old one cancelled second; if the old one cannot be cancelled
+        the new booking is undone and nothing changes. Returns 201 with the NEW session
+        (a new id): the old one becomes Cancelled. ATHLETES may move a session only
+        until athleteChangeDeadlineUtc (409 CHANGE_WINDOW_CLOSED); the Admin always
+        may. 409 SESSION_NOT_RESCHEDULABLE for a session that is not scheduled or
+        was never booked through Calendly (observations); 409 SLOT_UNAVAILABLE when
+        the time has gone.'
+      operationId: RescheduleSession
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleSessionRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
     get:
       tags:
       - Sessions
@@ -7774,6 +7874,25 @@ components:
         sizeBytes:
           type: integer
           format: int64
+    RescheduleSessionRequest:
+      required:
+      - startUtc
+      - timeZone
+      type: object
+      properties:
+        startUtc:
+          type: string
+          format: date-time
+        timeZone:
+          type: string
+        locationKind:
+          type:
+          - 'null'
+          - string
+        location:
+          type:
+          - 'null'
+          - string
     RescheduleUrlResponse:
       required:
       - url
@@ -7915,6 +8034,42 @@ components:
           items:
             type: integer
             format: int32
+    SessionChangeCount:
+      required:
+      - total
+      - thisPackage
+      - late
+      - outsideApp
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int32
+        thisPackage:
+          type: integer
+          format: int32
+        late:
+          type: integer
+          format: int32
+        outsideApp:
+          type: integer
+          format: int32
+    SessionChangeCountersResponse:
+      required:
+      - cancellations
+      - reschedules
+      - packageStartedAtUtc
+      type: object
+      properties:
+        cancellations:
+          $ref: '#/components/schemas/SessionChangeCount'
+        reschedules:
+          $ref: '#/components/schemas/SessionChangeCount'
+        packageStartedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
     SessionNoteAttachmentResponse:
       required:
       - id
@@ -8069,6 +8224,7 @@ components:
       - rescheduleUrl
       - observationDeductsSession
       - athleteChangeDeadlineUtc
+      - eventTypeId
       type: object
       properties:
         id:
@@ -8118,6 +8274,10 @@ components:
         athleteChangeDeadlineUtc:
           type: string
           format: date-time
+        eventTypeId:
+          type:
+          - 'null'
+          - string
     SessionStatus:
       enum:
       - Scheduled

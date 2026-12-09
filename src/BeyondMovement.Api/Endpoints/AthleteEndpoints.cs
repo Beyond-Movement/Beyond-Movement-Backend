@@ -24,6 +24,7 @@ public static class AthleteEndpoints
 
         MapList(group);
         MapDetail(group);
+        MapSessionChanges(group);
         MapPause(group);
         MapReactivate(group);
 
@@ -74,6 +75,25 @@ public static class AthleteEndpoints
         .Produces<PagedResult<AthleteListItem>>()
         .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
         .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
+
+    private static void MapSessionChanges(RouteGroupBuilder group) =>
+        group.MapGet("/{id:guid}/session-changes", async (
+            Guid id, SessionChangeCounters counters, ClaimsPrincipal principal, HttpContext http, CancellationToken ct) =>
+        {
+            if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
+            var result = await counters.ForAthleteAsync(coachId, id, ct);
+            return result is null ? IdentityErrors.AthleteNotFound.ToProblem(http) : Results.Ok(result);
+        })
+        .WithName("GetAthleteSessionChanges")
+        .WithSummary("How often the athlete cancelled or rescheduled sessions themselves.")
+        .WithDescription(
+            "Two counters, cancellations and reschedules, each with total (all time) and thisPackage " +
+            "(since packageStartedAtUtc, the start of their latest package; 0 when they have none). " +
+            "late counts those made within 24 hours of the session; outsideApp those made through " +
+            "Calendly's own email links rather than the app. Only the athlete's own changes count - " +
+            "never the coach's - and only from when authorship began to be recorded.")
+        .Produces<SessionChangeCountersResponse>()
+        .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
     private static void MapDetail(RouteGroupBuilder group) =>
         group.MapGet("/{id:guid}", async (

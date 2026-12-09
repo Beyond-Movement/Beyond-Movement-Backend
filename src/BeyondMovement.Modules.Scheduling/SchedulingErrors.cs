@@ -29,6 +29,8 @@ public static class SchedulingErrors
     public static readonly Error EventTypeInvalid = new("EVENT_TYPE_INVALID", "This session type is unavailable.", 404);
     public static readonly Error SlotUnavailable = new("SLOT_UNAVAILABLE", "That time is no longer available.", 409);
     public static readonly Error SessionNotFound = new("SESSION_NOT_FOUND", "Session not found.", 404);
+    public static readonly Error SessionNotReschedulable = new("SESSION_NOT_RESCHEDULABLE",
+        "Only a scheduled session booked through Calendly can be moved. Observations are arranged with the coach.", 409);
     public static readonly Error ChangeWindowClosed = new("CHANGE_WINDOW_CLOSED",
         "Sessions can't be cancelled or rescheduled within 24 hours of the start. Please contact your coach.", 409);
     public static readonly Error DuplicateBooking = new("DUPLICATE_BOOKING", "This booking request was already processed.", 409);

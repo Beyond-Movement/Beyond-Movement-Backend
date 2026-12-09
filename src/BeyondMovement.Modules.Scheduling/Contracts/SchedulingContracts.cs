@@ -13,6 +13,10 @@ public sealed record AvailableSlot(DateTime StartUtc, DateTime EndUtc);
 public sealed record BookSessionRequest(string EventTypeId, DateTime StartUtc, string TimeZone,
     string? LocationKind = null, string? Location = null);
 public sealed record CancelSessionRequest(string? Reason);
+
+/// <summary>A new time for an existing session, chosen from the same session type's availability.</summary>
+public sealed record RescheduleSessionRequest(DateTime StartUtc, string TimeZone,
+    string? LocationKind = null, string? Location = null);
 // AthleteName is passed in rather than read from the session: the athlete's name belongs to
 // Identity, which this module cannot see, so the caller joins it. See SchedulingEndpoints.
 /// <param name="ObservationDeductsSession">
@@ -21,6 +25,10 @@ public sealed record CancelSessionRequest(string? Reason);
 /// <c>null</c> on Online and FaceToFace sessions, which follow BR-05 and have no such choice to
 /// report. The schema cannot state that condition, so it is stated here: a null on an Observation
 /// is a contract violation, not a "no".
+/// </param>
+/// <param name="EventTypeId">
+/// The Calendly session type this was booked as, for choosing a new time with
+/// /availability when rescheduling. Null for an observation, which cannot be moved in the app.
 /// </param>
 /// <param name="AthleteChangeDeadlineUtc">
 /// The last moment the athlete may cancel or reschedule: 24 hours before the start. After it the
@@ -31,7 +39,7 @@ public sealed record SessionResponse(Guid Id, Guid AthleteProfileId, string Athl
     DateTime StartUtc, DateTime EndUtc,
     int DurationMinutes, DeliveryType DeliveryType, SessionStatus Status, string? LocationOrPlatform,
     string? MeetingUrl, string? RescheduleUrl, bool? ObservationDeductsSession,
-    DateTime AthleteChangeDeadlineUtc);
+    DateTime AthleteChangeDeadlineUtc, string? EventTypeId);
 public sealed record SessionPage(IReadOnlyList<SessionResponse> Items, string? NextCursor);
 
 /// <summary>
@@ -46,7 +54,8 @@ public static class SessionMapping
         x.AthleteProfileId, athleteName,
         x.ScheduledStartUtc, x.ScheduledEndUtc, x.DurationMinutes, x.DeliveryType, x.Status,
         x.LocationOrPlatform, x.MeetingUrl, x.RescheduleUrl, x.ObservationDeductsSession,
-        x.ScheduledStartUtc - AthleteChangeCutoff);
+        x.ScheduledStartUtc - AthleteChangeCutoff,
+        x.CalendlyEventTypeUri?.TrimEnd('/').Split('/').Last());
 
     /// <summary>
     /// How close to the start an athlete may still cancel or reschedule. The client's rule: up to

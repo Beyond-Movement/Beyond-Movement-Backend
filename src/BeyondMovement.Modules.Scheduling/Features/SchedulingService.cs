@@ -106,7 +106,8 @@ public sealed class SchedulingService(
             }
             else existing.Synchronize(data, clock.UtcNow);
             operation?.Complete(existing.Id, clock.UtcNow);
-            await RecordChangeAsync(existing.Id, SchedulingChangeType.Booked, created.Uri, ct, initiatedByUserId);
+            await RecordChangeAsync(existing.Id, SchedulingChangeType.Booked, created.Uri, ct, initiatedByUserId,
+                SchedulingActor.Athlete, viaApp: true);
             await db.SaveChangesAsync(ct);
             return Result<SessionResponse>.Success(existing.ToResponse(athleteName));
         }
@@ -119,7 +120,8 @@ public sealed class SchedulingService(
         }
     }
 
-    public async Task<Result> CancelAsync(Session session, string? reason, Guid? initiatedByUserId, CancellationToken ct)
+    public async Task<Result> CancelAsync(Session session, string? reason, Guid? initiatedByUserId, CancellationToken ct,
+        SchedulingActor changedBy = SchedulingActor.Unknown)
     {
         if (session.Status == SessionStatus.Cancelled) return Result.Success();
 
@@ -137,13 +139,14 @@ public sealed class SchedulingService(
             catch (CalendlyApiException ex) { return Result.Failure(MapFailure(ex)); }
         }
 
+        var late = IsLate(session.ScheduledStartUtc, clock.UtcNow);
         session.Cancel(clock.UtcNow, reason);
 
         // The dedup key is normally the Calendly invitee uri, which is what makes a replayed
         // webhook idempotent. A locally created session has none; its own id is unique and
         // serves the same purpose.
         await RecordChangeAsync(session.Id, SchedulingChangeType.Cancelled,
-            session.CalendlyInviteeUri ?? session.Id.ToString(), ct, initiatedByUserId);
+            session.CalendlyInviteeUri ?? session.Id.ToString(), ct, initiatedByUserId, changedBy, viaApp: true, late: late);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -166,8 +169,17 @@ public sealed class SchedulingService(
             await db.SaveChangesAsync(ct);
             return SchedulingChangeType.Booked;
         }
+        var previousStart = session.ScheduledStartUtc;
         var change = session.Synchronize(data, clock.UtcNow);
-        await RecordChangeAsync(session.Id, change, invitee.Uri, ct);
+
+        // A new time arriving from Calendly was chosen on Calendly's own reschedule page: the
+        // invitee's link, so the athlete, outside the app. (The app reschedules through its own
+        // endpoint, which records its change first, so this key then already exists.)
+        if (change == SchedulingChangeType.Rescheduled)
+            await RecordChangeAsync(session.Id, change, invitee.Uri, ct, changedBy: SchedulingActor.Athlete,
+                late: IsLate(previousStart, clock.UtcNow));
+        else
+            await RecordChangeAsync(session.Id, change, invitee.Uri, ct);
         await db.SaveChangesAsync(ct);
         return change;
     }
@@ -195,15 +207,123 @@ public sealed class SchedulingService(
         _ => SchedulingErrors.CalendlyUnavailable
     };
 
-    private async Task RecordChangeAsync(Guid sessionId, SchedulingChangeType type, string providerIdentity, CancellationToken ct,
-        Guid? initiatedByUserId = null)
+    private async Task<SchedulingChange?> RecordChangeAsync(Guid sessionId, SchedulingChangeType type, string providerIdentity,
+        CancellationToken ct, Guid? initiatedByUserId = null, SchedulingActor changedBy = SchedulingActor.Unknown,
+        bool viaApp = false, bool late = false)
     {
         var key = $"session:{sessionId}:{type}:{providerIdentity}";
-        var existing = await db.SchedulingChanges.SingleOrDefaultAsync(x => x.DedupKey == key, ct);
+        var existing = await db.SchedulingChanges.SingleOrDefaultAsync(x => x.DedupKey == key, ct)
+            ?? db.SchedulingChanges.Local.FirstOrDefault(x => x.DedupKey == key);
         if (existing is null)
-            db.SchedulingChanges.Add(SchedulingChange.Record(sessionId, type, providerIdentity, clock.UtcNow, initiatedByUserId));
-        else if (initiatedByUserId is { } initiator)
-            existing.AttributeTo(initiator);
+        {
+            var change = SchedulingChange.Record(sessionId, type, providerIdentity, clock.UtcNow, initiatedByUserId,
+                changedBy, viaApp, late);
+            db.SchedulingChanges.Add(change);
+            return change;
+        }
+        if (initiatedByUserId is { } initiator) existing.AttributeTo(initiator, changedBy);
+        return null;
+    }
+
+    /// <summary>Within 24 hours of the start of the session being changed.</summary>
+    public static bool IsLate(DateTime sessionStartUtc, DateTime nowUtc) =>
+        nowUtc > sessionStartUtc - SessionMapping.AthleteChangeCutoff;
+
+    /// <summary>
+    /// Moves a session to a new time, in the app. Calendly has no "reschedule" call, so this is the
+    /// two halves made safe: <b>book the new time first, then cancel the old one</b>. If the old
+    /// one cannot be cancelled, the new booking is cancelled again and nothing has changed — the
+    /// athlete is never left without their session, and never with two.
+    /// <para>
+    /// The old session becomes Cancelled with the reason "Rescheduled"; the new one carries a
+    /// Rescheduled change, which is what notifies and what the counters count. A retry with the
+    /// same idempotency key returns the session the first attempt made.
+    /// </para>
+    /// </summary>
+    public async Task<Result<SessionResponse>> RescheduleAsync(Session session, string athleteName, string athleteEmail,
+        string idempotencyKey, RescheduleSessionRequest request, Guid initiatedByUserId, SchedulingActor changedBy,
+        CancellationToken ct)
+    {
+        if (!_options.Configured) return Result<SessionResponse>.Failure(SchedulingErrors.CalendlyUnavailable);
+
+        var key = idempotencyKey.Trim();
+        var prior = await db.BookingOperations.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.AthleteProfileId == session.AthleteProfileId && x.IdempotencyKey == key, ct);
+        if (prior?.SessionId is { } priorSessionId)
+        {
+            var priorSession = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == priorSessionId, ct);
+            if (priorSession is not null) return Result<SessionResponse>.Success(priorSession.ToResponse(athleteName));
+        }
+        if (prior is not null) return Result<SessionResponse>.Failure(SchedulingErrors.BookingInProgress);
+
+        if (session.Status != SessionStatus.Scheduled || session.CalendlyEventUri is null || session.CalendlyEventTypeUri is null)
+            return Result<SessionResponse>.Failure(SchedulingErrors.SessionNotReschedulable);
+        var mapping = _options.FindByUri(session.CalendlyEventTypeUri);
+        if (mapping is null) return Result<SessionResponse>.Failure(SchedulingErrors.SessionNotReschedulable);
+        if (request.StartUtc.Kind != DateTimeKind.Utc || request.StartUtc <= clock.UtcNow
+            || request.StartUtc == session.ScheduledStartUtc)
+            return Result<SessionResponse>.Failure(SchedulingErrors.SlotUnavailable);
+        try { _ = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZone); }
+        catch (TimeZoneNotFoundException) { return Result<SessionResponse>.Failure(SchedulingErrors.TimeZoneInvalid); }
+        catch (InvalidTimeZoneException) { return Result<SessionResponse>.Failure(SchedulingErrors.TimeZoneInvalid); }
+
+        BookingOperation? operation = null;
+        CalendlyInvitee? created = null;
+        try
+        {
+            var eventType = await calendly.GetEventTypeAsync(mapping.Uri, ct);
+            var locationFailure = ValidateLocation(eventType, new BookSessionRequest(
+                Id(mapping.Uri), request.StartUtc, request.TimeZone, request.LocationKind, request.Location));
+            if (locationFailure is not null) return Result<SessionResponse>.Failure(locationFailure);
+            var slots = await calendly.GetAvailableTimesAsync(mapping.Uri, request.StartUtc, request.StartUtc.AddMinutes(1), ct);
+            if (!slots.Any(x => x.StartUtc == request.StartUtc))
+                return Result<SessionResponse>.Failure(SchedulingErrors.SlotUnavailable);
+
+            operation = BookingOperation.Begin(session.AthleteProfileId, key, clock.UtcNow);
+            db.BookingOperations.Add(operation);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) { return Result<SessionResponse>.Failure(SchedulingErrors.BookingInProgress); }
+
+            // 1. The new time. Until this succeeds nothing has changed anywhere.
+            created = await calendly.CreateInviteeAsync(new(mapping.Uri, request.StartUtc, athleteName, athleteEmail,
+                request.TimeZone, request.LocationKind, request.Location), ct);
+
+            // 2. The old time. If Calendly refuses, undo step 1 rather than leave two bookings.
+            await calendly.CancelEventAsync(session.CalendlyEventUri,
+                $"Rescheduled in the app to {request.StartUtc:yyyy-MM-dd HH:mm} UTC", ct);
+        }
+        catch (CalendlyApiException ex)
+        {
+            if (created is not null)
+            {
+                try { await calendly.CancelEventAsync(created.EventUri, "Reschedule could not be completed", CancellationToken.None); }
+                catch (CalendlyApiException) { /* reconciliation will find and flag the stray booking */ }
+            }
+            if (operation is not null)
+            {
+                db.BookingOperations.Remove(operation);
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            return Result<SessionResponse>.Failure(MapFailure(ex));
+        }
+
+        var now = clock.UtcNow;
+        var late = IsLate(session.ScheduledStartUtc, now);
+        var moved = Session.Create(session.CoachId, session.AthleteProfileId, Map(created, mapping.DeliveryType), now);
+        db.Sessions.Add(moved);
+        session.Cancel(now, "Rescheduled");
+        operation!.Complete(moved.Id, now);
+
+        // The booking itself is not news - the reschedule is. Recording it already published keeps
+        // Calendly's webhook for the new invitee from announcing a "new booking" on top.
+        var booked = await RecordChangeAsync(moved.Id, SchedulingChangeType.Booked, created.Uri, CancellationToken.None,
+            initiatedByUserId, changedBy, viaApp: true);
+        booked?.MarkPublished(now);
+        await RecordChangeAsync(moved.Id, SchedulingChangeType.Rescheduled, created.Uri, CancellationToken.None,
+            initiatedByUserId, changedBy, viaApp: true, late: late);
+
+        await db.SaveChangesAsync(CancellationToken.None);
+        return Result<SessionResponse>.Success(moved.ToResponse(athleteName));
     }
 }
 

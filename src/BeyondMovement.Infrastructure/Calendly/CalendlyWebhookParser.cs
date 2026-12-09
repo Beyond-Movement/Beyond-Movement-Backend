@@ -30,8 +30,10 @@ public sealed class CalendlyWebhookParser : ICalendlyWebhookParser
             Bool(payload, "rescheduled"), Optional(payload, "old_invitee"), Optional(payload, "new_invitee"));
         var keySource = $"{type}|{inviteeUri}|{created}";
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(keySource)));
-        var reason = payload.TryGetProperty("cancellation", out var c) ? Optional(c, "reason") : null;
-        return new(type, key, invitee, reason);
+        var hasCancellation = payload.TryGetProperty("cancellation", out var c) && c.ValueKind == JsonValueKind.Object;
+        var reason = hasCancellation ? Optional(c, "reason") : null;
+        var canceler = hasCancellation ? Optional(c, "canceler_type") : null;
+        return new(type, key, invitee, reason, canceler);
     }
 
     private static string Required(JsonElement e, string name) => e.GetProperty(name).GetString() ?? throw new JsonException($"Missing {name}.");
