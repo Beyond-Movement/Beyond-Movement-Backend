@@ -1,5 +1,14 @@
 namespace BeyondMovement.Modules.Scheduling.Domain;
 
+/// <summary>Who made a booking change. Travels as its name.</summary>
+public enum SchedulingActor
+{
+    /// <summary>Not knowable: found by reconciliation, or recorded before this was tracked.</summary>
+    Unknown,
+    Athlete,
+    Coach
+}
+
 public sealed class SchedulingChange
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -16,20 +25,39 @@ public sealed class SchedulingChange
     /// </summary>
     public Guid? InitiatedByUserId { get; private set; }
 
+    /// <summary>
+    /// Who made the change. The athlete's own cancellations and reschedules are what the coach's
+    /// counters count; the coach's never are.
+    /// </summary>
+    public SchedulingActor ChangedBy { get; private set; }
+
+    /// <summary>
+    /// True when made in the app. False when it arrived from Calendly — a link in Calendly's own
+    /// email, which the app's 24-hour rule cannot reach.
+    /// </summary>
+    public bool ViaApp { get; private set; }
+
+    /// <summary>Made within 24 hours of the start of the session it changed.</summary>
+    public bool Late { get; private set; }
+
     private SchedulingChange() { }
     public static SchedulingChange Record(Guid sessionId, SchedulingChangeType type, string providerIdentity, DateTime nowUtc,
-        Guid? initiatedByUserId = null) => new()
+        Guid? initiatedByUserId = null, SchedulingActor changedBy = SchedulingActor.Unknown, bool viaApp = false,
+        bool late = false) => new()
     { SessionId = sessionId, Type = type, DedupKey = $"session:{sessionId}:{type}:{providerIdentity}", OccurredAtUtc = nowUtc,
-      InitiatedByUserId = initiatedByUserId };
+      InitiatedByUserId = initiatedByUserId, ChangedBy = changedBy, ViaApp = viaApp, Late = late };
     public void MarkPublished(DateTime nowUtc) => PublishedAtUtc = nowUtc;
 
     /// <summary>
     /// The same change arrived twice — Calendly's webhook first, then this API's own booking call
     /// — and the second knows who made it. Only an unpublished change can still be attributed.
     /// </summary>
-    public void AttributeTo(Guid userId)
+    public void AttributeTo(Guid userId, SchedulingActor changedBy = SchedulingActor.Unknown)
     {
-        if (PublishedAtUtc is null) InitiatedByUserId ??= userId;
+        if (PublishedAtUtc is not null) return;
+        InitiatedByUserId ??= userId;
+        if (ChangedBy == SchedulingActor.Unknown) ChangedBy = changedBy;
+        ViaApp = true;
     }
 }
 

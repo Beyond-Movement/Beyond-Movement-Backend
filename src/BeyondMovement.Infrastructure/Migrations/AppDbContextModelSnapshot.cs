@@ -1553,6 +1553,11 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ChangedBy")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("DedupKey")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -1560,6 +1565,9 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.Property<Guid?>("InitiatedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("Late")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1574,6 +1582,9 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("ViaApp")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 

@@ -90,16 +90,52 @@ public class EmailTemplateTests
     }
 
     [Fact]
-    public void Brand_fonts_in_the_invitation_always_fall_back_to_a_system_font()
+    public void Brand_fonts_always_fall_back_to_a_system_font()
     {
-        var message = EmailTemplates.Invitation("a@example.com", "CODE1-CODE2", Expiry);
-
-        // The invitation links Nanno's brand fonts, which only Apple Mail loads. Every other
+        // Every email links Nanno's brand fonts, which only Apple Mail loads. Every other
         // client strips the stylesheet, so each font stack must end in a font they all have.
-        Assert.Contains("'MuseoModerno',Arial,sans-serif", message.HtmlBody);
-        Assert.Contains("'Quicksand',Arial,sans-serif", message.HtmlBody);
-        Assert.DoesNotContain("<link", EmailTemplates.PasswordReset("a@example.com", "beyondmovement://x", 1).HtmlBody);
+        foreach (var message in AllKinds())
+        {
+            Assert.Contains("'MuseoModerno',Arial,sans-serif", message.HtmlBody);
+            Assert.Contains("'Quicksand',Arial,sans-serif", message.HtmlBody);
+            Assert.DoesNotContain("font-family:Arial,Helvetica", message.HtmlBody);
+        }
     }
+
+    [Fact]
+    public void Every_email_wears_the_same_frame()
+    {
+        // The client asked for one look: the invitation's palette, masthead and footer
+        // everywhere, rather than a first email that looks unlike the rest.
+        foreach (var message in AllKinds())
+        {
+            Assert.Contains("#3e4da1", message.HtmlBody);              // Nanno's blue
+            Assert.Contains("MENTAL PERFORMANCE COACHING", message.HtmlBody);
+            Assert.Contains("@beyondmovementbyn", message.HtmlBody);
+            Assert.StartsWith("BEYOND MOVEMENT - Mental performance coaching", message.TextBody);
+        }
+    }
+
+    [Fact]
+    public void A_notification_email_links_to_the_screen_only_when_the_app_address_is_known()
+    {
+        var linked = EmailTemplates.Notification("a@example.com", "Payment confirmed", "Your package is active.",
+            "https://app.beyondmovementbyn.com/athlete");
+        var unlinked = EmailTemplates.Notification("a@example.com", "Payment confirmed", "Your package is active.", null);
+
+        Assert.Contains("href=\"https://app.beyondmovementbyn.com/athlete\"", linked.HtmlBody);
+        Assert.Contains("https://app.beyondmovementbyn.com/athlete", linked.TextBody);
+        Assert.DoesNotContain("Open the app", unlinked.HtmlBody);
+        Assert.Equal("Payment confirmed", linked.Subject);
+        Assert.Contains("Profile > Notifications", linked.TextBody);
+    }
+
+    private static EmailMessage[] AllKinds() =>
+    [
+        EmailTemplates.Invitation("a@example.com", "CODE1-CODE2", Expiry),
+        EmailTemplates.PasswordReset("a@example.com", "beyondmovement://x", 1),
+        EmailTemplates.Notification("a@example.com", "Payment confirmed", "Your package is active.", null)
+    ];
 
     [Fact]
     public void A_configured_logo_is_referenced_by_url_with_explicit_dimensions()
