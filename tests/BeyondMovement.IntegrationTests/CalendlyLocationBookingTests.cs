@@ -39,9 +39,12 @@ public sealed class CalendlyLocationBookingTests : IClassFixture<ReschedulingApi
         var (admin, profileId) = await CoachAndAthleteAsync("video@locations.test");
         var start = FreeSlot(DateTime.UtcNow.AddDays(5));
 
+        var availabilityBefore = factory.Calendly.AvailabilityCalls;
         var response = await BookForAsync(admin, profileId, start, "zoom_conference", null);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        // One Calendly booking call, no "is it still free?" round trip before it.
+        Assert.Equal(availabilityBefore, factory.Calendly.AvailabilityCalls);
         var sent = factory.Calendly.Created.Single(x => x.StartUtc == start);
         Assert.Equal("zoom_conference", sent.LocationKind);
         Assert.Null(sent.Location);
