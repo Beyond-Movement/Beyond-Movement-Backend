@@ -2408,6 +2408,74 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/scheduling/athletes/{athleteProfileId}/bookings:
+    post:
+      tags:
+      - Scheduling
+      summary: The coach books one of her Calendly slots for an athlete.
+      description: The same booking as POST /scheduling/bookings - a real Calendly
+        booking, so the slot is taken on Calendly too - made by the coach for the
+        athlete whose profile id is in the route. Body, Idempotency-Key and errors
+        are as there. The athlete is told it is booked; the coach, who made it, is
+        not. The one-booking-without-a-package rule is the athlete's and does not
+        bind the coach. For a time outside Calendly, use POST /sessions/manual instead.
+      operationId: BookSessionForAthlete
+      parameters:
+      - name: athleteProfileId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookSessionRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/scheduling/refresh:
     post:
       tags:

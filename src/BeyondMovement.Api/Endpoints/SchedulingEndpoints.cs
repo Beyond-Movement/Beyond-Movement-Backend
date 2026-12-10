@@ -104,6 +104,24 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
+        booking.MapPost("/athletes/{athleteProfileId:guid}/bookings", BookForAthlete)
+            .RequireAuthorization("AdminOnly")
+            .WithName("BookSessionForAthlete")
+            .WithSummary("The coach books one of her Calendly slots for an athlete.")
+            .WithDescription(
+                "The same booking as POST /scheduling/bookings - a real Calendly booking, so the slot " +
+                "is taken on Calendly too - made by the coach for the athlete whose profile id is in " +
+                "the route. Body, Idempotency-Key and errors are as there. The athlete is told it is " +
+                "booked; the coach, who made it, is not. The one-booking-without-a-package rule is " +
+                "the athlete's and does not bind the coach. For a time outside Calendly, use " +
+                "POST /sessions/manual instead.")
+            .Produces<SessionResponse>(StatusCodes.Status201Created)
+            .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
+
         booking.MapPost("/refresh", RefreshScheduling)
             .RequireAuthorization("AdminOnly")
             .WithName("RefreshScheduling")
@@ -304,6 +322,28 @@ public static class SchedulingEndpoints
             return SchedulingErrors.PackageRequiredToBookMore.ToProblem(http);
 
         var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request, userId, ct);
+        return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
+    }
+
+    private static async Task<IResult> BookForAthlete(Guid athleteProfileId, BookSessionRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        IValidator<BookSessionRequest> validator,
+        SchedulingService service, AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    {
+        var validation = await validator.ValidateAsync(request, ct);
+        if (!validation.IsValid) return validation.ToValidationProblem(http);
+        var key = idempotencyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxIdempotencyKeyLength)
+            return SchedulingErrors.IdempotencyKeyRequired.ToProblem(http);
+        if (!principal.TryGetIdentity(out var adminUserId, out var coachId)) return Results.Unauthorized();
+        var athlete = await (from profile in db.AthleteProfiles
+                             join user in db.Users on profile.UserId equals user.Id
+                             where profile.Id == athleteProfileId && profile.CoachId == coachId
+                                   && profile.DeletedAtUtc == null
+                             select new { user.FullName, user.Email }).SingleOrDefaultAsync(ct);
+        if (athlete is null) return PricingErrors.AthleteNotFound.ToProblem(http);
+        var result = await service.BookAsync(coachId, athleteProfileId, athlete.FullName ?? athlete.Email,
+            athlete.Email, key, request, adminUserId, ct, SchedulingActor.Coach);
         return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
     }
 

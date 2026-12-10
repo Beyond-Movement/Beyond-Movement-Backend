@@ -7,6 +7,21 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The coach books Calendly slots for an athlete
+
+**Additive.** `POST /scheduling/athletes/{athleteProfileId}/bookings` (Admin only) is the same
+booking as `POST /scheduling/bookings`, made by the coach for an athlete. It is a real Calendly
+booking in the athlete's name, so the slot is taken there.
+
+- Same body, `Idempotency-Key` and errors. Use `GET /scheduling/session-types` and
+  `/availability` to pick the slot, exactly as the athlete's Book screen does.
+- The athlete is notified that it is booked.
+- The one-booking-without-a-package rule does not apply to the coach.
+- For a time outside Calendly, the coach uses Record Session (`POST /sessions/manual`), which is
+  not in Calendly.
+
+---
+
 ## One booking without a confirmed package
 
 **New refusal.** `POST /scheduling/bookings` answers `409 PACKAGE_REQUIRED_TO_BOOK_MORE` when the
