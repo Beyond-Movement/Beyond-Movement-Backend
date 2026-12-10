@@ -4047,6 +4047,58 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/sessions/manual:
+    post:
+      tags:
+      - Attendance
+      summary: Add a face-to-face or online session the coach arranged outside Calendly.
+      description: 'For a session agreed on WhatsApp or in person. It never exists
+        in Calendly, so Calendly does not block that time: the coach is trusted not
+        to double-book. Creating it deducts nothing (BR-04); marking it attended consumes
+        one session like any other (BR-05). It can be cancelled in the app but not
+        moved: to change the time, cancel it and add a new one. The athlete is notified
+        that it is booked. deliveryType must be FaceToFace or Online; startUtc and
+        endUtc must be UTC, in order, and no more than a day apart.'
+      operationId: CreateManualSession
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateManualSessionRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/me/observation-requests:
     post:
       tags:
@@ -6731,6 +6783,31 @@ components:
       properties:
         email:
           type: string
+    CreateManualSessionRequest:
+      required:
+      - athleteProfileId
+      - startUtc
+      - endUtc
+      - deliveryType
+      type: object
+      properties:
+        athleteProfileId:
+          type: string
+          format: uuid
+        startUtc:
+          type: string
+          format: date-time
+        endUtc:
+          type: string
+          format: date-time
+        deliveryType:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/DeliveryType'
+        locationOrPlatform:
+          type:
+          - 'null'
+          - string
     CreateObservationRequest:
       required:
       - athleteProfileId

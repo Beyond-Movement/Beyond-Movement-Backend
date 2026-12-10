@@ -7,6 +7,24 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The coach adds face-to-face and online sessions herself
+
+**Additive.** `POST /sessions/manual` (Admin only) adds a session arranged outside Calendly, on
+WhatsApp or in person.
+
+- Body: `athleteProfileId`, `startUtc`, `endUtc`, `deliveryType` (`FaceToFace` or `Online`,
+  required), `locationOrPlatform` (optional). Same date rules as `POST /sessions/observations`.
+  Returns `201` with the session.
+- It is never in Calendly, so Calendly does not block that time.
+- Marking it attended deducts one session, like any other session.
+- It can be cancelled (`POST /sessions/{id}/cancel`) but not moved. To change the time, cancel it
+  and add a new one. Its `rescheduleUrl` is `null`.
+- A session still to come notifies the athlete: "Your face-to-face session is booked for ...".
+- Observations keep their own endpoint. The app's "Add session" screen offers all four:
+  Face to Face Session, Online Session, Match Observation and Online Observation.
+
+---
+
 ## Observation planning: a week's notice, match or online, calendar, 2-day reminder
 
 **Additive, plus one new refusal.** Observations still never go to Calendly: the athlete asks, the

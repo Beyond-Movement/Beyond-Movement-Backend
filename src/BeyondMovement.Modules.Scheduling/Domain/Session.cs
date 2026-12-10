@@ -171,6 +171,31 @@ public sealed class Session
         };
 
     /// <summary>
+    /// A face-to-face or online session the coach arranged outside Calendly (on WhatsApp, say)
+    /// and adds herself. It has no Calendly identity, so it is cancelled locally and never moved
+    /// through Calendly; attending it consumes one session like any other (BR-05).
+    /// </summary>
+    public static Session CreateManual(Guid coachId, Guid athleteProfileId, DateTime startUtc,
+        DateTime endUtc, DeliveryType deliveryType, string? locationOrPlatform, DateTime nowUtc)
+    {
+        if (deliveryType is not (DeliveryType.FaceToFace or DeliveryType.Online))
+            throw new ArgumentOutOfRangeException(nameof(deliveryType), deliveryType,
+                "Only face-to-face and online sessions are added this way; observations have their own.");
+        return new()
+        {
+            CoachId = coachId,
+            AthleteProfileId = athleteProfileId,
+            ScheduledStartUtc = EnsureUtc(startUtc),
+            ScheduledEndUtc = EnsureUtc(endUtc),
+            DurationMinutes = checked((int)(EnsureUtc(endUtc) - EnsureUtc(startUtc)).TotalMinutes),
+            DeliveryType = deliveryType,
+            LocationOrPlatform = locationOrPlatform,
+            CreatedAtUtc = nowUtc,
+            UpdatedAtUtc = nowUtc
+        };
+    }
+
+    /// <summary>
     /// How many sessions this session takes off a package when resolved with
     /// <paramref name="outcome"/> — always <c>0</c> or <c>1</c>. The single place the three
     /// deduction rules meet, so no caller has to remember any of them:
