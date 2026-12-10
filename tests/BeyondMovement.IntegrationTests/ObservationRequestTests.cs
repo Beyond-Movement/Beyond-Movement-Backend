@@ -1050,6 +1050,8 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         var file = await anonymous.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
         Assert.Equal("text/calendar", file.Content.Headers.ContentType?.MediaType);
+        // Inline: iOS's in-app browser shows a blank page for a download.
+        Assert.Equal("inline", file.Content.Headers.ContentDisposition?.DispositionType);
         var ics = await file.Content.ReadAsStringAsync();
         Assert.Contains("BEGIN:VEVENT", ics);
         Assert.Contains("SUMMARY:Match observation:", ics);
