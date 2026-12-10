@@ -6,6 +6,7 @@ using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Modules.Identity.Contracts;
 using BeyondMovement.Modules.Identity.Domain;
+using BeyondMovement.Modules.Packages.Domain;
 using BeyondMovement.Modules.Scheduling;
 using BeyondMovement.Modules.Scheduling.Calendly;
 using BeyondMovement.Modules.Scheduling.Contracts;
@@ -84,7 +85,10 @@ public static class SchedulingEndpoints
                 "and is remembered per athlete: replaying the same key returns the session that key " +
                 "already created rather than booking a second one, and returns 409 " +
                 "BOOKING_IN_PROGRESS with Retry-After while the first attempt is still in flight. " +
-                "Generate the key once per booking attempt and keep it across retries. startUtc must " +
+                "Generate the key once per booking attempt and keep it across retries. " +
+                "WITHOUT AN ACTIVE PACKAGE an athlete may hold ONE upcoming booking (Scheduled, not " +
+                "an observation); booking another answers 409 PACKAGE_REQUIRED_TO_BOOK_MORE until " +
+                "the coach confirms a package payment. startUtc must " +
                 "be UTC, in the future, and match an available slot exactly; timeZone is an IANA " +
                 "name such as Africa/Cairo and is what the Calendly invitation is written in. " +
                 "locationKind is required only when the session type offers a choice - 400 " +
@@ -99,6 +103,24 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
+
+        booking.MapPost("/athletes/{athleteProfileId:guid}/bookings", BookForAthlete)
+            .RequireAuthorization("AdminOnly")
+            .WithName("BookSessionForAthlete")
+            .WithSummary("The coach books one of her Calendly slots for an athlete.")
+            .WithDescription(
+                "The same booking as POST /scheduling/bookings - a real Calendly booking, so the slot " +
+                "is taken on Calendly too - made by the coach for the athlete whose profile id is in " +
+                "the route. Body, Idempotency-Key and errors are as there. The athlete is told it is " +
+                "booked; the coach, who made it, is not. The one-booking-without-a-package rule is " +
+                "the athlete's and does not bind the coach. For a time outside Calendly, use " +
+                "POST /sessions/manual instead.")
+            .Produces<SessionResponse>(StatusCodes.Status201Created)
+            .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
 
         booking.MapPost("/refresh", RefreshScheduling)
             .RequireAuthorization("AdminOnly")
@@ -288,7 +310,40 @@ public static class SchedulingEndpoints
         var athlete = await db.AthleteProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.CoachId == coachId, ct);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == userId, ct);
         if (athlete is null || user?.FullName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+
+        // One booking without a confirmed package, then no more until the payment is confirmed.
+        // A retry of a booking already made is not a new one, so it is let through.
+        var hasPackage = await db.PurchasedPackages.AnyAsync(x =>
+            x.AthleteProfileId == athlete.Id && x.Status == PurchasedPackageStatus.Active, ct);
+        if (!hasPackage
+            && !await db.BookingOperations.AnyAsync(x => x.AthleteProfileId == athlete.Id && x.IdempotencyKey == key, ct)
+            && await db.Sessions.AnyAsync(x => x.AthleteProfileId == athlete.Id
+                && x.Status == SessionStatus.Scheduled && x.DeliveryType != DeliveryType.Observation, ct))
+            return SchedulingErrors.PackageRequiredToBookMore.ToProblem(http);
+
         var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request, userId, ct);
+        return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
+    }
+
+    private static async Task<IResult> BookForAthlete(Guid athleteProfileId, BookSessionRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        IValidator<BookSessionRequest> validator,
+        SchedulingService service, AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    {
+        var validation = await validator.ValidateAsync(request, ct);
+        if (!validation.IsValid) return validation.ToValidationProblem(http);
+        var key = idempotencyKey?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || key.Length > MaxIdempotencyKeyLength)
+            return SchedulingErrors.IdempotencyKeyRequired.ToProblem(http);
+        if (!principal.TryGetIdentity(out var adminUserId, out var coachId)) return Results.Unauthorized();
+        var athlete = await (from profile in db.AthleteProfiles
+                             join user in db.Users on profile.UserId equals user.Id
+                             where profile.Id == athleteProfileId && profile.CoachId == coachId
+                                   && profile.DeletedAtUtc == null
+                             select new { user.FullName, user.Email }).SingleOrDefaultAsync(ct);
+        if (athlete is null) return PricingErrors.AthleteNotFound.ToProblem(http);
+        var result = await service.BookAsync(coachId, athleteProfileId, athlete.FullName ?? athlete.Email,
+            athlete.Email, key, request, adminUserId, ct, SchedulingActor.Coach);
         return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
     }
 

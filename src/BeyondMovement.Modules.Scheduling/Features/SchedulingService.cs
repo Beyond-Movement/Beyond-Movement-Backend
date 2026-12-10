@@ -60,7 +60,8 @@ public sealed class SchedulingService(
 
     public async Task<Result<SessionResponse>> BookAsync(Guid coachId, Guid athleteProfileId,
         string athleteName, string athleteEmail, string idempotencyKey,
-        BookSessionRequest request, Guid? initiatedByUserId, CancellationToken ct)
+        BookSessionRequest request, Guid? initiatedByUserId, CancellationToken ct,
+        SchedulingActor bookedBy = SchedulingActor.Athlete)
     {
         var mapping = _options.FindById(request.EventTypeId);
         if (mapping is null) return Result<SessionResponse>.Failure(SchedulingErrors.EventTypeInvalid);
@@ -107,7 +108,7 @@ public sealed class SchedulingService(
             else existing.Synchronize(data, clock.UtcNow);
             operation?.Complete(existing.Id, clock.UtcNow);
             await RecordChangeAsync(existing.Id, SchedulingChangeType.Booked, created.Uri, ct, initiatedByUserId,
-                SchedulingActor.Athlete, viaApp: true);
+                bookedBy, viaApp: true);
             await db.SaveChangesAsync(ct);
             return Result<SessionResponse>.Success(existing.ToResponse(athleteName));
         }

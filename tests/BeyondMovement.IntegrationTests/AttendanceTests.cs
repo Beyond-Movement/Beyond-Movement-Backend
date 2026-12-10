@@ -206,6 +206,79 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         Assert.Equal("Scheduled", session.GetProperty("status").GetString());
     }
 
+    // ------------------------------------------------------------------ sessions the coach adds
+
+    [Fact]
+    public async Task A_session_the_coach_adds_deducts_one_when_attended_and_tells_the_athlete()
+    {
+        var admin = await AdminClientAsync();
+        var athlete = await AthleteUserIdAsync(admin, "robin@nowhere.test");
+        var profileId = await ProfileIdAsync("robin@nowhere.test");
+        await CloseActivePackageAsync(admin, athlete);
+        var packageId = await PurchaseAsync(admin, athlete, "Attend – coach-added session", 4);
+
+        var start = DateTime.UtcNow.AddMinutes(-5);
+        var created = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(1),
+            deliveryType = "FaceToFace", locationOrPlatform = "Club gym"
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var session = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("FaceToFace", session.GetProperty("deliveryType").GetString());
+        Assert.Equal(JsonValueKind.Null, session.GetProperty("observationDeductsSession").ValueKind);
+        var sessionId = session.GetProperty("id").GetGuid();
+
+        var attended = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
+        Assert.Equal(HttpStatusCode.OK, attended.StatusCode);
+        var package = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/packages/{packageId}");
+        Assert.Equal(3, package.GetProperty("remainingSessions").GetInt32());
+
+        // One still to come is announced to the athlete, by the coach.
+        var later = DateTime.UtcNow.AddDays(3);
+        var upcoming = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = later, endUtc = later.AddHours(1), deliveryType = "Online"
+        });
+        Assert.Equal(HttpStatusCode.Created, upcoming.StatusCode);
+        var upcomingId = (await upcoming.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var changes = await db.SchedulingChanges.Where(x => x.SessionId == sessionId || x.SessionId == upcomingId).ToListAsync();
+        var booked = Assert.Single(changes);
+        Assert.Equal(upcomingId, booked.SessionId);
+        Assert.Equal(BeyondMovement.Modules.Scheduling.Domain.SchedulingActor.Coach, booked.ChangedBy);
+
+        // It can be cancelled in the app; there is nothing in Calendly to cancel.
+        var cancelled = await admin.PostAsJsonAsync($"/api/v1/sessions/{upcomingId}/cancel", new { reason = "Moved" });
+        Assert.True(cancelled.IsSuccessStatusCode, await cancelled.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_session_the_coach_adds_must_be_face_to_face_or_online()
+    {
+        var admin = await AdminClientAsync();
+        var profileId = await ProfileIdAsync("alex@nowhere.test");
+        var start = DateTime.UtcNow.AddDays(2);
+
+        foreach (var deliveryType in new string?[] { null, "Observation" })
+        {
+            var response = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+            {
+                athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(1), deliveryType
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        var athlete = await AthleteClientAsync("alex@nowhere.test");
+        var forbidden = await athlete.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(1), deliveryType = "Online"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
     [Fact]
     public async Task Marking_attended_deducts_exactly_one_and_a_second_attempt_deducts_nothing()
     {

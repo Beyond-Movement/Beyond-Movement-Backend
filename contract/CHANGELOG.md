@@ -7,6 +7,81 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The athlete is told about everything the coach arranges ahead
+
+**Behaviour, no shape change.** An observation the coach records with `POST /sessions/observations`
+for a future date now notifies the athlete, as `POST /sessions/manual` and the coach's Calendly
+booking already do. The message names the kind, for example "Your online observation is booked
+for ..." or "Your match observation is booked for ...". One recorded after it happened is not
+announced.
+
+---
+
+## The coach books Calendly slots for an athlete
+
+**Additive.** `POST /scheduling/athletes/{athleteProfileId}/bookings` (Admin only) is the same
+booking as `POST /scheduling/bookings`, made by the coach for an athlete. It is a real Calendly
+booking in the athlete's name, so the slot is taken there.
+
+- Same body, `Idempotency-Key` and errors. Use `GET /scheduling/session-types` and
+  `/availability` to pick the slot, exactly as the athlete's Book screen does.
+- The athlete is notified that it is booked.
+- The one-booking-without-a-package rule does not apply to the coach.
+- For a time outside Calendly, the coach uses Record Session (`POST /sessions/manual`), which is
+  not in Calendly.
+
+---
+
+## One booking without a confirmed package
+
+**New refusal.** `POST /scheduling/bookings` answers `409 PACKAGE_REQUIRED_TO_BOOK_MORE` when the
+athlete has **no active package** and already holds **one** scheduled booking (observations do
+not count).
+
+- A new athlete can book one session while their payment is being confirmed. Once the coach
+  confirms a package, booking is open again.
+- Retrying a booking with the same `Idempotency-Key` still returns the original session.
+- Rescheduling is unaffected. Calendly's own booking page is outside the app and is not limited.
+- The app shows the message as it comes: "You can book more sessions once your package payment
+  is confirmed."
+
+---
+
+## Observations on the package report
+
+**Additive, one field now nullable.** An observation the coach chose not to deduct still shows on
+the package it happened during, so the report can read "4 sessions and 3 observations".
+
+- When an observation is marked **attended without deducting**, it is filed under the athlete's
+  active package, if they have one. It takes no position and changes no balance.
+- `GET /packages/{id}/sessions` and `GET /me/packages/{id}/sessions` list these observations
+  too. On these rows `consumedPackagePosition` is `null` (**now nullable**), and the list's
+  `totalCount` no longer equals `usedSessions`. Rows also carry `observationKind`.
+- Every purchased package returns `observationsAttended`, the number of these observations.
+  Observations that did deduct are counted in `usedSessions`.
+- The deduct choice is unchanged. It stays the coach's to make, and the app now starts it at
+  **off** for observations.
+
+---
+
+## The coach adds face-to-face and online sessions herself
+
+**Additive.** `POST /sessions/manual` (Admin only) adds a session arranged outside Calendly, on
+WhatsApp or in person.
+
+- Body: `athleteProfileId`, `startUtc`, `endUtc`, `deliveryType` (`FaceToFace` or `Online`,
+  required), `locationOrPlatform` (optional). Same date rules as `POST /sessions/observations`.
+  Returns `201` with the session.
+- It is never in Calendly, so Calendly does not block that time.
+- Marking it attended deducts one session, like any other session.
+- It can be cancelled (`POST /sessions/{id}/cancel`) but not moved. To change the time, cancel it
+  and add a new one. Its `rescheduleUrl` is `null`.
+- A session still to come notifies the athlete: "Your face-to-face session is booked for ...".
+- Observations keep their own endpoint. The app's "Add session" screen offers all four:
+  Face to Face Session, Online Session, Match Observation and Online Observation.
+
+---
+
 ## Observation planning: a week's notice, match or online, calendar, 2-day reminder
 
 **Additive, plus one new refusal.** Observations still never go to Calendly: the athlete asks, the
