@@ -340,8 +340,9 @@ public static class ObservationRequestEndpoints
         if (owned is null) return SchedulingErrors.ObservationRequestNotFound.ToProblem(http);
 
         // Only a new date has to be a week away: fixing the location of a request made in good
-        // time must still work when the match is now closer than that.
-        if (request.RequestedStartUtc != owned.RequestedStartUtc
+        // time must still work when the match is now closer than that. Compared to the minute:
+        // the database keeps microseconds, so an unchanged time can come back a few ticks off.
+        if ((request.RequestedStartUtc - owned.RequestedStartUtc).Duration() >= TimeSpan.FromMinutes(1)
             && !GivesEnoughNotice(request.RequestedStartUtc, clock.UtcNow))
             return SchedulingErrors.ObservationNoticeTooShort.ToProblem(http);
 
