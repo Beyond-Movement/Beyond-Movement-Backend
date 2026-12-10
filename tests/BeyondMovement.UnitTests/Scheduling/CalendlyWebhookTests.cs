@@ -26,6 +26,21 @@ public sealed class CalendlyWebhookTests
         Assert.False(string.IsNullOrWhiteSpace(parsed.IdempotencyKey));
     }
 
+    [Theory]
+    [InlineData("""{"type":"physical","location":"Beyond Movement, New Cairo"}""", "physical", "Beyond Movement, New Cairo", null)]
+    [InlineData("""{"type":"google_conference","status":"pushed","join_url":"https://meet.google.com/abc"}""",
+        "google_conference", "google_conference", "https://meet.google.com/abc")]
+    public void The_location_type_and_meeting_link_are_kept(string location, string type, string text, string? meetingUrl)
+    {
+        var parsed = new CalendlyWebhookParser().Parse(CreatedPayload.Replace(
+            """{"type":"zoom","location":"https://zoom.test/meeting"}""", location));
+
+        // The type decides Face to Face or Online; a Google Meet link lives in join_url.
+        Assert.Equal(type, parsed.Invitee.LocationType);
+        Assert.Equal(text, parsed.Invitee.Location);
+        Assert.Equal(meetingUrl, parsed.Invitee.MeetingUrl);
+    }
+
     [Fact]
     public void Old_or_modified_signature_is_rejected()
     {
