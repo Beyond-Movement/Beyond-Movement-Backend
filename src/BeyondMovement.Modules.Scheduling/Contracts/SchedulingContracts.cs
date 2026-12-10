@@ -39,7 +39,7 @@ public sealed record SessionResponse(Guid Id, Guid AthleteProfileId, string Athl
     DateTime StartUtc, DateTime EndUtc,
     int DurationMinutes, DeliveryType DeliveryType, SessionStatus Status, string? LocationOrPlatform,
     string? MeetingUrl, string? RescheduleUrl, bool? ObservationDeductsSession,
-    DateTime AthleteChangeDeadlineUtc, string? EventTypeId);
+    DateTime AthleteChangeDeadlineUtc, string? EventTypeId, ObservationKind? ObservationKind);
 public sealed record SessionPage(IReadOnlyList<SessionResponse> Items, string? NextCursor);
 
 /// <summary>
@@ -55,7 +55,8 @@ public static class SessionMapping
         x.ScheduledStartUtc, x.ScheduledEndUtc, x.DurationMinutes, x.DeliveryType, x.Status,
         x.LocationOrPlatform, x.MeetingUrl, x.RescheduleUrl, x.ObservationDeductsSession,
         x.ScheduledStartUtc - AthleteChangeCutoff,
-        x.CalendlyEventTypeUri?.TrimEnd('/').Split('/').Last());
+        x.CalendlyEventTypeUri?.TrimEnd('/').Split('/').Last(),
+        x.ObservationKind);
 
     /// <summary>
     /// How close to the start an athlete may still cancel or reschedule. The client's rule: up to
@@ -95,7 +96,8 @@ public sealed record CreateObservationRequest(
     // silently becoming false, which is the failure this field exists to prevent. No default, so
     // the generated schema lists it as required.
     bool? DeductSession,
-    string? LocationOrPlatform = null);
+    string? LocationOrPlatform = null,
+    ObservationKind? Kind = null);
 
 /// <summary>
 /// What the athlete fills in on Request an Observation, and what the Admin sends when they
@@ -121,11 +123,13 @@ public sealed record CreateObservationRequest(
 /// Optional context for the coach — what is being trained or competed in, and what the athlete
 /// would like watched. Null and an empty string both clear it and both read back as null.
 /// </param>
+/// <param name="Kind">Match or Online. Omitted means Match, so apps that predate it keep working.</param>
 public sealed record SaveObservationRequestRequest(
     DateTime RequestedStartUtc,
     string Location,
     string? Details = null,
-    int? RequestedDurationMinutes = null);
+    int? RequestedDurationMinutes = null,
+    ObservationKind? Kind = null);
 
 /// <summary>
 /// The Admin's decision. Everything but <paramref name="DeductSession"/> is an override of what
@@ -184,7 +188,8 @@ public sealed record ObservationRequestResponse(
     Guid? SessionId,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    DateTime? ResolvedAtUtc);
+    DateTime? ResolvedAtUtc,
+    ObservationKind Kind);
 
 /// <summary>
 /// Both halves of an acceptance, so the app can replace its copy of the request and add the new
@@ -202,7 +207,7 @@ public static class ObservationRequestMapping
         x.Id, x.AthleteProfileId, athleteUserId, athleteName,
         x.RequestedStartUtc, x.RequestedEndUtc, x.RequestedDurationMinutes,
         x.Location, x.Details, x.Status, x.SessionId,
-        x.CreatedAtUtc, x.UpdatedAtUtc, x.ResolvedAtUtc);
+        x.CreatedAtUtc, x.UpdatedAtUtc, x.ResolvedAtUtc, x.Kind);
 }
 
 /// <summary>

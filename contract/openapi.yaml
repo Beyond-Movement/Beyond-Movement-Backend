@@ -180,6 +180,36 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/calendar/sessions/{id}.ics:
+    get:
+      tags:
+      - Scheduling
+      summary: The .ics file behind a calendar link. Signed; no sign-in.
+      operationId: GetSessionCalendarFile
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: exp
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: sig
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not Found
+      security:
+      - bearerAuth: []
   /api/v1/webhooks/calendly:
     post:
       tags:
@@ -2606,6 +2636,39 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '503':
           description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/sessions/{id}/calendar-link:
+    get:
+      tags:
+      - Sessions
+      summary: A link that adds this session to the phone's calendar.
+      description: 'Returns { path }: an API path, valid for a day, to an iCalendar
+        (.ics) file for this session. Prefix it with the API''s address and open it
+        in the browser - iPhone, Android and desktop calendars offer to add the event.
+        It needs no sign-in, because the calendar app opens it, which is why it is
+        signed and short-lived.'
+      operationId: GetSessionCalendarLink
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarLinkResponse'
+        '404':
+          description: Not Found
           content:
             application/problem+json:
               schema:
@@ -6367,6 +6430,13 @@ components:
           type:
           - 'null'
           - string
+    CalendarLinkResponse:
+      required:
+      - path
+      type: object
+      properties:
+        path:
+          type: string
     CalendlySyncSummary:
       required:
       - inviteesSeen
@@ -6693,6 +6763,10 @@ components:
           type:
           - 'null'
           - string
+        kind:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ObservationKind'
     CreatePurchaseRequest:
       required:
       - packageOptionId
@@ -7170,6 +7244,11 @@ components:
       - ObservationAccepted
       - ObservationDeclined
       type: string
+    ObservationKind:
+      enum:
+      - Match
+      - Online
+      type: string
     ObservationRequestResponse:
       required:
       - id
@@ -7186,6 +7265,7 @@ components:
       - createdAtUtc
       - updatedAtUtc
       - resolvedAtUtc
+      - kind
       type: object
       properties:
         id:
@@ -7232,6 +7312,8 @@ components:
           - 'null'
           - string
           format: date-time
+        kind:
+          $ref: '#/components/schemas/ObservationKind'
     ObservationRequestStatus:
       enum:
       - Pending
@@ -7949,6 +8031,10 @@ components:
           - 'null'
           - integer
           format: int32
+        kind:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ObservationKind'
     SavePackageOptionRequest:
       required:
       - name
@@ -8225,6 +8311,7 @@ components:
       - observationDeductsSession
       - athleteChangeDeadlineUtc
       - eventTypeId
+      - observationKind
       type: object
       properties:
         id:
@@ -8278,6 +8365,10 @@ components:
           type:
           - 'null'
           - string
+        observationKind:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ObservationKind'
     SessionStatus:
       enum:
       - Scheduled
@@ -8457,6 +8548,7 @@ tags:
 - name: Authentication
 - name: Sports
 - name: Pricing
+- name: Scheduling
 - name: Calendly webhooks
 - name: Purchases
 - name: Finance
@@ -8465,7 +8557,6 @@ tags:
 - name: Invitations
 - name: Athletes
 - name: Package options
-- name: Scheduling
 - name: Sessions
 - name: Packages
 - name: Attendance

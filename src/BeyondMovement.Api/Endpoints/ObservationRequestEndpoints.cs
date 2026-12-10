@@ -261,10 +261,14 @@ public static class ObservationRequestEndpoints
         SaveObservationRequestRequest request, IValidator<SaveObservationRequestRequest> validator,
         ObservationRequestService service, ObservationRequestReader reader,
         ObservationEligibility eligibility, AppDbContext db, ActivityNotifications notifications,
-        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+        IClock clock, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
+
+        // A week's notice, so the coach can plan the trip. The Admin's own edits are not bound.
+        if (!GivesEnoughNotice(request.RequestedStartUtc, clock.UtcNow))
+            return SchedulingErrors.ObservationNoticeTooShort.ToProblem(http);
 
         if (!principal.TryGetIdentity(out var userId, out var coachId)) return Results.Unauthorized();
 
@@ -326,7 +330,7 @@ public static class ObservationRequestEndpoints
     private static async Task<IResult> ReviseMine(
         Guid id, SaveObservationRequestRequest request,
         IValidator<SaveObservationRequestRequest> validator, ObservationRequestService service,
-        ObservationRequestReader reader, AppDbContext db, ClaimsPrincipal principal,
+        ObservationRequestReader reader, AppDbContext db, IClock clock, ClaimsPrincipal principal,
         HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
@@ -334,6 +338,13 @@ public static class ObservationRequestEndpoints
 
         var owned = await OwnRequestAsync(id, db, principal, ct);
         if (owned is null) return SchedulingErrors.ObservationRequestNotFound.ToProblem(http);
+
+        // Only a new date has to be a week away: fixing the location of a request made in good
+        // time must still work when the match is now closer than that. Compared to the minute:
+        // the database keeps microseconds, so an unchanged time can come back a few ticks off.
+        if ((request.RequestedStartUtc - owned.RequestedStartUtc).Duration() >= TimeSpan.FromMinutes(1)
+            && !GivesEnoughNotice(request.RequestedStartUtc, clock.UtcNow))
+            return SchedulingErrors.ObservationNoticeTooShort.ToProblem(http);
 
         var revised = await service.ReviseAsync(owned, request, ct);
 
@@ -472,6 +483,9 @@ public static class ObservationRequestEndpoints
     }
 
     // ----------------------------------------------------------------- shared
+
+    private static bool GivesEnoughNotice(DateTime requestedStartUtc, DateTime nowUtc) =>
+        requestedStartUtc >= nowUtc.AddDays(SchedulingErrors.ObservationNoticeDays);
 
     /// <summary>
     /// The calling athlete's own profile id. Requests are keyed by it and no endpoint returns

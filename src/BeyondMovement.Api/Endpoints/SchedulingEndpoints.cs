@@ -1,3 +1,5 @@
+using BeyondMovement.Api.Scheduling;
+using System.Text;
 using System.Security.Claims;
 using System.Text.Json;
 using BeyondMovement.Infrastructure;
@@ -179,6 +181,17 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
+        sessions.MapGet("/{id:guid}/calendar-link", CalendarLink)
+            .WithName("GetSessionCalendarLink")
+            .WithSummary("A link that adds this session to the phone's calendar.")
+            .WithDescription(
+                "Returns { path }: an API path, valid for a day, to an iCalendar (.ics) file for this " +
+                "session. Prefix it with the API's address and open it in the browser - iPhone, " +
+                "Android and desktop calendars offer to add the event. It needs no sign-in, because " +
+                "the calendar app opens it, which is why it is signed and short-lived.")
+            .Produces<CalendarLinkResponse>()
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
+
         sessions.MapPost("/{id:guid}/reschedule", RescheduleInApp)
             .WithName("RescheduleSession")
             .WithSummary("Move a session to a new time, in the app.")
@@ -213,6 +226,14 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
+
+        app.MapGet("/api/v1/calendar/sessions/{id:guid}.ics", CalendarFile)
+            .AllowAnonymous()
+            .WithTags("Scheduling")
+            .WithName("GetSessionCalendarFile")
+            .WithSummary("The .ics file behind a calendar link. Signed; no sign-in.")
+            .Produces(StatusCodes.Status200OK, contentType: "text/calendar")
+            .Produces(StatusCodes.Status404NotFound);
 
         app.MapPost("/api/v1/webhooks/calendly", ReceiveWebhook)
             .AllowAnonymous().WithTags("Calendly webhooks")
@@ -364,6 +385,28 @@ public static class SchedulingEndpoints
 
     private static bool IsAthlete(ClaimsPrincipal principal) => principal.IsInRole(nameof(UserRole.Athlete));
 
+    private static async Task<IResult> CalendarLink(Guid id, AppDbContext db, SessionCalendar calendar, IClock clock,
+        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    {
+        var session = await OwnedSession(id, db, principal, ct);
+        return session is null
+            ? SchedulingErrors.SessionNotFound.ToProblem(http)
+            : Results.Ok(new CalendarLinkResponse(calendar.LinkPath(session.Id, clock.UtcNow)));
+    }
+
+    private static async Task<IResult> CalendarFile(Guid id, long exp, string? sig, AppDbContext db,
+        SessionCalendar calendar, IClock clock, CancellationToken ct)
+    {
+        // A bad, expired or tampered link is simply not found: it reveals nothing about the id.
+        if (!calendar.IsValid(id, exp, sig, clock.UtcNow)) return Results.NotFound();
+        var session = await db.Sessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (session is null) return Results.NotFound();
+        var athleteName = await AthleteName(session.AthleteProfileId, db, ct) ?? "Athlete";
+
+        return Results.File(Encoding.UTF8.GetBytes(SessionCalendar.Ics(session, athleteName, clock.UtcNow)),
+            "text/calendar; charset=utf-8", $"beyond-movement-{session.ScheduledStartUtc:yyyy-MM-dd}.ics");
+    }
+
     private static async Task<IResult> RescheduleInApp(Guid id, RescheduleSessionRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         SchedulingService service, AppDbContext db, IClock clock, ClaimsPrincipal principal, HttpContext http,
@@ -444,3 +487,5 @@ public static class SchedulingEndpoints
         return await query.SingleOrDefaultAsync(ct);
     }
 }
+
+public sealed record CalendarLinkResponse(string Path);

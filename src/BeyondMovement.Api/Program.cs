@@ -240,6 +240,7 @@ builder.Services.AddScoped<ObservationRequestService>();
 builder.Services.AddScoped<ObservationRequestReader>();
 builder.Services.AddScoped<ObservationEligibility>();
 builder.Services.AddScoped<SessionNoteHistoryReader>();
+builder.Services.AddSingleton<SessionCalendar>();
 
 // --- session note images / object storage ------------------------------
 // Private S3. The bucket and region are supplied by each deployment (Storage__S3__BucketName,

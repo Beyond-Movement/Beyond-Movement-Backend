@@ -517,6 +517,41 @@ public sealed class NotificationTests(MessagingApiFactory factory) : IClassFixtu
         Assert.Null(published.InitiatedByUserId);
     }
 
+    [Fact]
+    public async Task The_coach_is_reminded_of_an_observation_two_days_ahead()
+    {
+        var adminId = await factory.AdminIdAsync();
+        var athleteId = await factory.UserIdAsync(MessagingApiFactory.Ellis);
+        var profileId = await factory.ProfileIdAsync(MessagingApiFactory.Ellis);
+        var now = DateTime.UtcNow;
+
+        Guid observation, ordinary;
+        using (var db = factory.Db())
+        {
+            var start = now.AddHours(40);
+            var o = Session.CreateObservation(adminId, profileId, start, start.AddHours(2), "Stadium", false,
+                now.AddDays(-5), ObservationKind.Match);
+            db.Context.Sessions.Add(o);
+            observation = o.Id;
+            ordinary = AddSession(db, adminId, profileId, now.AddHours(40), now.AddDays(-5));
+            await db.Context.SaveChangesAsync();
+        }
+
+        using (var db = factory.Db()) await db.Get<SessionReminderJob>().RunAsync(CancellationToken.None);
+
+        using (var db = factory.Db())
+        {
+            var reminders = await db.Context.Notifications
+                .Where(x => x.SubjectId == observation || x.SubjectId == ordinary).ToListAsync();
+            var only = Assert.Single(reminders);
+            Assert.Equal(observation, only.SubjectId);
+            Assert.Equal(adminId, only.RecipientUserId);
+            Assert.Equal("Observation in two days", only.Title);
+            Assert.StartsWith("Match observation with Ellis Message", only.Body);
+            Assert.DoesNotContain(reminders, x => x.RecipientUserId == athleteId);
+        }
+    }
+
     // =================================================================== helpers
 
     private async Task PublishAsync(NotificationDraft draft)

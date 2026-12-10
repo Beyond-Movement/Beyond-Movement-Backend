@@ -148,6 +148,8 @@ public sealed class SessionReminderJob(
 
     private static readonly (string Key, TimeSpan Lead, TimeSpan Floor)[] Reminders =
     [
+        // Observations only, for the coach: two days to plan getting to a match.
+        ("2d", TimeSpan.FromHours(48), TimeSpan.FromHours(24)),
         ("24h", TimeSpan.FromHours(24), TimeSpan.FromHours(1)),
         ("1h", TimeSpan.FromHours(1), TimeSpan.Zero)
     ];
@@ -157,7 +159,7 @@ public sealed class SessionReminderJob(
     public async Task<int> RunAsync(CancellationToken ct)
     {
         var now = clock.UtcNow;
-        var horizon = now.AddHours(24);
+        var horizon = now.AddHours(48);
 
         var sessions = await db.Sessions.AsNoTracking()
             .Where(x => x.Status == SessionStatus.Scheduled && x.ScheduledStartUtc > now && x.ScheduledStartUtc <= horizon)
@@ -183,6 +185,8 @@ public sealed class SessionReminderJob(
             // otherwise the 24-hour one.
             var due = Reminders.FirstOrDefault(r => untilStart <= r.Lead && untilStart > r.Floor);
             if (due.Key is null) continue;
+            var twoDay = due.Key == "2d";
+            if (twoDay && session.DeliveryType != DeliveryType.Observation) continue;
 
             // Booked or moved inside the lead time: that notification was the reminder.
             var announced = lastMoved.TryGetValue(session.Id, out var moved) && moved > session.CreatedAtUtc
@@ -193,7 +197,7 @@ public sealed class SessionReminderJob(
             var parties = await audience.SessionPartiesAsync(session, ct);
             if (parties is not { } p) continue;
 
-            foreach (var recipient in new[] { p.Athlete, p.Coach })
+            foreach (var recipient in twoDay ? new[] { p.Coach } : new[] { p.Athlete, p.Coach })
             {
                 if (!optedOut.TryGetValue(recipient.UserId, out var off))
                 {
@@ -204,14 +208,21 @@ public sealed class SessionReminderJob(
                 if (off) continue;
 
                 var when = NotificationText.When(session.ScheduledStartUtc, recipient.TimeZone, now);
-                var kind = NotificationText.Kind(session.DeliveryType);
+                var kind = session.DeliveryType == DeliveryType.Observation
+                    ? session.ObservationKind == ObservationKind.Online ? "online observation" : "match observation"
+                    : NotificationText.Kind(session.DeliveryType);
                 var body = recipient.Role == UserRole.Admin
                     ? $"{Capitalise(kind)} with {p.Athlete.Name} {when}."
                     : $"Your {kind} is {when}.";
 
                 // Keyed by the start time too, so a reschedule re-arms the reminder for the new time.
                 drafts.Add(new NotificationDraft(recipient.UserId, NotificationType.SessionReminder,
-                    due.Key == "1h" ? "Session in an hour" : "Upcoming session", body,
+                    due.Key switch
+                    {
+                        "1h" => "Session in an hour",
+                        "2d" => "Observation in two days",
+                        _ => "Upcoming session"
+                    }, body,
                     NotificationLinks.Session(recipient, session.Id), session.Id,
                     $"session:{session.Id}:reminder:{due.Key}:{session.ScheduledStartUtc.Ticks}"));
             }

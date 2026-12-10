@@ -91,10 +91,14 @@ public sealed class ObservationRequest
 
     private ObservationRequest() { }   // EF Core
 
+    /// <summary>Whether the coach is asked to come to a match or to watch online.</summary>
+    public ObservationKind Kind { get; private set; } = ObservationKind.Match;
+
     public static ObservationRequest Create(
         Guid coachId, Guid athleteProfileId, DateTime startUtc, int durationMinutes,
-        string location, string? details, DateTime nowUtc) => new()
+        string location, string? details, DateTime nowUtc, ObservationKind kind = ObservationKind.Match) => new()
         {
+            Kind = kind,
             CoachId = coachId,
             AthleteProfileId = athleteProfileId,
             RequestedStartUtc = EnsureUtc(startUtc),
@@ -117,10 +121,13 @@ public sealed class ObservationRequest
     /// </para>
     /// </summary>
     public Result Revise(
-        DateTime startUtc, int durationMinutes, string location, string? details, DateTime nowUtc)
+        DateTime startUtc, int durationMinutes, string location, string? details, DateTime nowUtc,
+        ObservationKind? kind = null)
     {
         if (Status != ObservationRequestStatus.Pending)
             return Result.Failure(SchedulingErrors.ObservationRequestNotPending);
+
+        if (kind is { } newKind) Kind = newKind;
 
         RequestedStartUtc = EnsureUtc(startUtc);
         RequestedDurationMinutes = durationMinutes;
