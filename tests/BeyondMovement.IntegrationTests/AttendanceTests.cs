@@ -113,26 +113,22 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     }
 
     /// <param name="deductSession">
-    /// True gives a face-to-face session the coach added, which deducts one when attended; false
-    /// gives an observation, which never deducts.
+    /// Required, with no default on purpose: every test has to say what it expects the
+    /// observation to do to the balance, rather than inheriting it from the duration.
     /// </param>
-    private static async Task<Guid> SessionAsync(
+    private static async Task<Guid> ObservationAsync(
         HttpClient admin, Guid profileId, int minutes, bool deductSession, DateTime? startUtc = null)
     {
         var start = startUtc ?? new DateTime(2026, 3, 2, 9, 0, 0, DateTimeKind.Utc);
 
-        // An observation never deducts, so a session that should deduct is one the coach adds.
-        var response = deductSession
-            ? await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
-            {
-                athleteProfileId = profileId, startUtc = start, endUtc = start.AddMinutes(minutes),
-                deliveryType = "FaceToFace", locationOrPlatform = "Club gym"
-            })
-            : await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
-            {
-                athleteProfileId = profileId, startUtc = start, endUtc = start.AddMinutes(minutes),
-                locationOrPlatform = "Regional final"
-            });
+        var response = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        {
+            athleteProfileId = profileId,
+            startUtc = start,
+            endUtc = start.AddMinutes(minutes),
+            locationOrPlatform = "Regional final",
+            deductSession
+        });
 
         if (response.StatusCode != HttpStatusCode.Created)
             Assert.Fail($"observation {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
@@ -194,7 +190,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("alex@nowhere.test");
-        var sessionId = await SessionAsync(admin, profileId, minutes: 60,
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 60,
             deductSession: true, startUtc: DateTime.UtcNow.AddDays(1));
 
         var response = outcome == "NoShow"
@@ -292,7 +288,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
 
         await CloseActivePackageAsync(admin, athlete);
         var packageId = await PurchaseAsync(admin, athlete, "Attend – exactly once", 6);
-        var sessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
 
         var first = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
 
@@ -328,7 +324,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
 
         // 90 minutes: under the retired rule this would have deducted. The Admin's choice is
         // what decides now, so it does not.
-        var sessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: false);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: false);
 
         var response = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
 
@@ -346,35 +342,29 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     }
 
     [Fact]
-    public async Task An_attended_observation_never_deducts()
+    public async Task A_short_observation_marked_to_deduct_consumes_one()
     {
         var admin = await AdminClientAsync();
         var athlete = await AthleteUserIdAsync(admin, "robin@nowhere.test");
         var profileId = await ProfileIdAsync("robin@nowhere.test");
 
         await CloseActivePackageAsync(admin, athlete);
-        var packageId = await PurchaseAsync(admin, athlete, "Attend – observation outside the package", 5);
+        var packageId = await PurchaseAsync(admin, athlete, "Attend – deducting short observation", 5);
 
-        // Observations sit outside the package's sessions, whatever an older app sends.
-        var start = new DateTime(2026, 3, 2, 9, 0, 0, DateTimeKind.Utc);
-        var created = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
-        {
-            athleteProfileId = profileId, startUtc = start, endUtc = start.AddMinutes(30), deductSession = true
-        });
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var sessionId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        // 30 minutes: the mirror of the case above. The retired rule would have deducted nothing.
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 30, deductSession: true);
 
         var response = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
 
-        Assert.Equal(0, body.GetProperty("consumedSessionCount").GetInt32());
-        Assert.False(body.GetProperty("session").GetProperty("observationDeductsSession").GetBoolean());
+        Assert.Equal(1, body.GetProperty("consumedSessionCount").GetInt32());
+        Assert.True(body.GetProperty("session").GetProperty("observationDeductsSession").GetBoolean());
 
         var package = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/packages/{packageId}");
-        Assert.Equal(0, package.GetProperty("usedSessions").GetInt32());
-        Assert.Equal(5, package.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(1, package.GetProperty("usedSessions").GetInt32());
+        Assert.Equal(4, package.GetProperty("remainingSessions").GetInt32());
     }
 
     [Fact]
@@ -385,7 +375,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         var profileId = await ProfileIdAsync("nameless@nowhere.test");
 
         var packageId = await PurchaseAsync(admin, athlete, "Attend – no-show", 3);
-        var nonDeductingSessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: true);
+        var nonDeductingSessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
 
         var response = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{nonDeductingSessionId}/attend",
@@ -408,13 +398,14 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         var repeatedProblem = await repeated.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("SESSION_ALREADY_RESOLVED", repeatedProblem.GetProperty("errorCode").GetString());
 
-        // A no-show the coach chooses to charge takes one.
-        var attendedSessionId = await SessionAsync(admin, profileId, minutes: 45, deductSession: true);
+        // Recorded as non-deducting, then marked a no-show that does deduct: the no-show choice
+        // is the one that applies, because the observation was never attended.
+        var attendedSessionId = await ObservationAsync(admin, profileId, minutes: 45, deductSession: true);
         var attended = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{attendedSessionId}/attend", new { outcome = "Attended" });
         Assert.Equal(HttpStatusCode.OK, attended.StatusCode);
 
-        var deductingSessionId = await SessionAsync(admin, profileId, minutes: 45, deductSession: true);
+        var deductingSessionId = await ObservationAsync(admin, profileId, minutes: 45, deductSession: false);
         response = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{deductingSessionId}/attend",
             new { outcome = "NoShow", deductSession = true });
@@ -432,27 +423,39 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     }
 
     [Fact]
-    public async Task An_observation_marked_a_no_show_never_deducts()
+    public async Task An_observation_created_not_to_deduct_still_deducts_if_marked_a_no_show()
     {
         var admin = await AdminClientAsync();
         var athlete = await AthleteUserIdAsync(admin, "sam@nowhere.test");
         var profileId = await ProfileIdAsync("sam@nowhere.test");
 
         await CloseActivePackageAsync(admin, athlete);
-        var packageId = await PurchaseAsync(admin, athlete, "Attend – observation no-show", 4);
-        var sessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: false);
+        var packageId = await PurchaseAsync(admin, athlete, "Attend – intent vs decision", 4);
 
-        // Even when the coach asks to charge the no-show: an observation is not a package session.
+        // The two deductSession fields answer different questions and neither overrides the
+        // other. This one stores an intent that only ever applies to Attended...
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: false);
+
+        var created = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
+        Assert.False(created.GetProperty("observationDeductsSession").GetBoolean());
+
+        // ...so a no-show never consults it, and the choice made at this moment is the one that
+        // applies. The athlete did not turn up, so the observation was never attended and its
+        // stored intent is simply not the question being answered.
         var response = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend",
             new { outcome = "NoShow", deductSession = true });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(0, body.GetProperty("consumedSessionCount").GetInt32());
+
+        Assert.Equal(1, body.GetProperty("consumedSessionCount").GetInt32());
         Assert.Equal("NoShow", body.GetProperty("session").GetProperty("status").GetString());
 
+        // The stored intent survives the no-show unchanged — it was never the deciding field.
+        Assert.False(body.GetProperty("session").GetProperty("observationDeductsSession").GetBoolean());
+
         var package = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/packages/{packageId}");
-        Assert.Equal(4, package.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(3, package.GetProperty("remainingSessions").GetInt32());
     }
 
     [Fact]
@@ -499,7 +502,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         // Close whatever this athlete holds, so the deduction has nowhere to go.
         await CloseActivePackageAsync(admin, athlete);
 
-        var sessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
 
         var response = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
 
@@ -508,7 +511,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         Assert.Equal("ACTIVE_PACKAGE_NOT_FOUND", problem.GetProperty("errorCode").GetString());
 
         // A no-show with an explicit non-deduction does not require a package at all.
-        var noShowSessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: true);
+        var noShowSessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
         var noShow = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{noShowSessionId}/attend",
             new { outcome = "NoShow", deductSession = false });
@@ -524,7 +527,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("alex@nowhere.test");
-        var sessionId = await SessionAsync(admin, profileId, minutes: 90, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
 
         var athlete = await AthleteClientAsync("alex@nowhere.test");
 
@@ -541,7 +544,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("jordan@nowhere.test");
-        var sessionId = await SessionAsync(admin, profileId, minutes: 75, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 75, deductSession: true);
 
         var created = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{sessionId}/notes",
@@ -596,7 +599,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("alex@nowhere.test");
-        var sessionId = await SessionAsync(admin, profileId, minutes: 75, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 75, deductSession: true);
 
         var athlete = await AthleteClientAsync("alex@nowhere.test");
 
@@ -627,22 +630,35 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     }
 
     [Fact]
-    public async Task An_observation_needs_no_deduction_choice()
+    public async Task An_observation_without_a_deduction_choice_is_rejected()
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("alex@nowhere.test");
         var start = new DateTime(2026, 3, 2, 9, 0, 0, DateTimeKind.Utc);
 
-        var response = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        // Omitted entirely. There is no default: an unanswered question must not quietly
+        // become "no".
+        var omitted = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
         {
             athleteProfileId = profileId,
             startUtc = start,
             endUtc = start.AddMinutes(90)
         });
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.False(body.GetProperty("observationDeductsSession").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, omitted.StatusCode);
+        var problem = await omitted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VALIDATION_FAILED", problem.GetProperty("errorCode").GetString());
+
+        // Explicitly null is the same answer as not answering.
+        var explicitNull = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        {
+            athleteProfileId = profileId,
+            startUtc = start,
+            endUtc = start.AddMinutes(90),
+            deductSession = (bool?)null
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, explicitNull.StatusCode);
     }
 
     [Fact]
@@ -715,8 +731,7 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
 
         Assert.Equal("Scheduled", body.GetProperty("status").GetString());
         Assert.Equal("Observation", body.GetProperty("deliveryType").GetString());
-        // Sent as true by an older app; an observation never deducts.
-        Assert.False(body.GetProperty("observationDeductsSession").GetBoolean());
+        Assert.True(body.GetProperty("observationDeductsSession").GetBoolean());
 
         // Recording it changes no balance, however the choice was made (BR-04).
         var after = await admin.GetAsync($"/api/v1/athletes/{athlete}/packages/active");
@@ -734,13 +749,15 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
     {
         var admin = await AdminClientAsync();
         var profileId = await ProfileIdAsync("jordan@nowhere.test");
-        var sessionId = await SessionAsync(admin, profileId, minutes: 60, deductSession: true);
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 60, deductSession: true);
 
-        var session = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
+        var observation = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
+        Assert.True(observation.GetProperty("observationDeductsSession").GetBoolean());
 
-        // The field is present on every session and null wherever BR-05 governs instead.
-        Assert.Equal(JsonValueKind.Null, session.GetProperty("observationDeductsSession").ValueKind);
-        Assert.Equal("FaceToFace", session.GetProperty("deliveryType").GetString());
+        // The field is present on every session and null wherever BR-05 governs instead. No
+        // Calendly-booked session exists in these tests to read, so the shape is asserted on the
+        // one kind that can be created here; the null case is covered by the unit tests.
+        Assert.Equal("Observation", observation.GetProperty("deliveryType").GetString());
     }
 
     [Fact]

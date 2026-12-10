@@ -151,7 +151,7 @@ public sealed class DashboardApiFactory : ApiFactory
         DateTime startUtc, int minutes, DeliveryType type)
     {
         var session = type == DeliveryType.Observation
-            ? Session.CreateObservation(coachId, profileId, startUtc, startUtc.AddMinutes(minutes), null, Now)
+            ? Session.CreateObservation(coachId, profileId, startUtc, startUtc.AddMinutes(minutes), null, false, Now)
             : Session.Create(coachId, profileId, new CalendlySessionData(
                 $"https://calendly.test/e/{tag}-{Guid.NewGuid():N}",
                 $"https://calendly.test/i/{tag}",

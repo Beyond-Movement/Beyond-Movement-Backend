@@ -134,24 +134,20 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
     }
 
     /// <param name="deductSession">
-    /// True gives a face-to-face session the coach added, which deducts one when attended; false
-    /// gives an observation, which never deducts.
+    /// Required, with no default on purpose: every test has to say what it expects the
+    /// observation to do to the balance rather than inheriting it.
     /// </param>
-    private static async Task<Guid> SessionAsync(
+    private static async Task<Guid> ObservationAsync(
         HttpClient admin, Guid profileId, bool deductSession, DateTime startUtc, int minutes = 60)
     {
-        // An observation never deducts, so a session that should deduct is one the coach adds.
-        var response = deductSession
-            ? await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
-            {
-                athleteProfileId = profileId, startUtc, endUtc = startUtc.AddMinutes(minutes),
-                deliveryType = "FaceToFace", locationOrPlatform = "Club gym"
-            })
-            : await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
-            {
-                athleteProfileId = profileId, startUtc, endUtc = startUtc.AddMinutes(minutes),
-                locationOrPlatform = "Regional final"
-            });
+        var response = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        {
+            athleteProfileId = profileId,
+            startUtc,
+            endUtc = startUtc.AddMinutes(minutes),
+            locationOrPlatform = "Regional final",
+            deductSession
+        });
 
         if (response.StatusCode != HttpStatusCode.Created)
             Assert.Fail($"observation {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
@@ -262,22 +258,23 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
     }
 
     [Fact]
-    public async Task An_observation_is_not_in_the_list()
+    public async Task An_observation_that_deducted_is_in_the_list()
     {
         var admin = await AdminClientAsync();
         var (athleteId, _) = await factory.NewAthleteAsync();
         var profileId = await ProfileIdAsync(athleteId);
         var packageId = await PurchaseAsync(admin, athleteId, "Sessions – observation");
 
-        var observationId = await SessionAsync(admin, profileId, deductSession: false, Past);
-        await AttendAsync(admin, observationId);
-        var sessionId = await SessionAsync(admin, profileId, deductSession: true, Past);
+        var sessionId = await ObservationAsync(admin, profileId, deductSession: true, Past);
         await AttendAsync(admin, sessionId);
 
-        // Observations sit outside the package's sessions, so only the session is listed.
         var row = (await SessionsAsync(admin, packageId)).GetProperty("items").EnumerateArray().Single();
+
+        // An observation is one delivery type, not a separate history. BR-07 decided that it
+        // deducts; having deducted, it sits here beside everything else.
         Assert.Equal(sessionId, row.GetProperty("id").GetGuid());
-        Assert.Equal("FaceToFace", row.GetProperty("deliveryType").GetString());
+        Assert.Equal("Observation", row.GetProperty("deliveryType").GetString());
+        Assert.Equal("Attended", row.GetProperty("status").GetString());
         Assert.Equal(1, row.GetProperty("consumedPackagePosition").GetInt32());
     }
 
@@ -308,7 +305,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var profileId = await ProfileIdAsync(athleteId);
         var packageId = await PurchaseAsync(admin, athleteId, "Sessions – cancelled");
 
-        var sessionId = await SessionAsync(
+        var sessionId = await ObservationAsync(
             admin, profileId, deductSession: true, DateTime.UtcNow.AddDays(3));
 
         await CancelAsync(admin, sessionId);
@@ -345,7 +342,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var profileId = await ProfileIdAsync(athleteId);
         var packageId = await PurchaseAsync(admin, athleteId, "Sessions – free observation");
 
-        var sessionId = await SessionAsync(admin, profileId, deductSession: false, Past);
+        var sessionId = await ObservationAsync(admin, profileId, deductSession: false, Past);
         await AttendAsync(admin, sessionId);
 
         // BR-07: the Admin said it does not deduct, so it took nothing and is not in the list.
@@ -377,17 +374,17 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var chargedNoShow = await factory.AddBookedSessionAsync(profileId, Past.AddDays(1));
         await AttendAsync(admin, chargedNoShow, "NoShow", deductSession: true);
 
-        var observation = await SessionAsync(admin, profileId, deductSession: true, Past.AddDays(2));
+        var observation = await ObservationAsync(admin, profileId, deductSession: true, Past.AddDays(2));
         await AttendAsync(admin, observation);
 
         // ...and four that do not.
         var freeNoShow = await factory.AddBookedSessionAsync(profileId, Past.AddDays(3));
         await AttendAsync(admin, freeNoShow, "NoShow", deductSession: false);
 
-        var freeObservation = await SessionAsync(admin, profileId, deductSession: false, Past.AddDays(4));
+        var freeObservation = await ObservationAsync(admin, profileId, deductSession: false, Past.AddDays(4));
         await AttendAsync(admin, freeObservation);
 
-        var cancelled = await SessionAsync(
+        var cancelled = await ObservationAsync(
             admin, profileId, deductSession: true, DateTime.UtcNow.AddDays(3));
         await CancelAsync(admin, cancelled);
 
@@ -634,7 +631,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var attended = await factory.AddBookedSessionAsync(profileId, Past);
         await AttendAsync(admin, attended);
 
-        var observation = await SessionAsync(admin, profileId, deductSession: true, Past.AddDays(1));
+        var observation = await ObservationAsync(admin, profileId, deductSession: true, Past.AddDays(1));
         await AttendAsync(admin, observation);
 
         var athlete = await AthleteClientAsync(email);

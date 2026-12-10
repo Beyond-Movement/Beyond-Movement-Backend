@@ -805,7 +805,7 @@ public sealed class SessionNoteHistoryTests(AthleteApiFactory factory) : IClassF
         {
             session = Session.CreateObservation(
                 coachId, athleteProfileId, startUtc, startUtc.AddMinutes(minutes),
-                location, clock.UtcNow);
+                location, deductsSession: false, clock.UtcNow);
         }
         else
         {

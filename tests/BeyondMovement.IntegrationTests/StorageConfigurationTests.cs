@@ -169,7 +169,7 @@ public sealed class StorageConfigurationTests(RealStorageApiFactory factory) : I
 
         var start = DateTime.UtcNow.AddDays(-1);
         var session = Session.CreateObservation(
-            profile.CoachId, profile.Id, start, start.AddMinutes(60), "Pool", DateTime.UtcNow);
+            profile.CoachId, profile.Id, start, start.AddMinutes(60), "Pool", deductsSession: false, DateTime.UtcNow);
 
         db.Sessions.Add(session);
         await db.SaveChangesAsync();

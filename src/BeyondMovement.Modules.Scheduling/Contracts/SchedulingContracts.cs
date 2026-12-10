@@ -20,8 +20,11 @@ public sealed record RescheduleSessionRequest(DateTime StartUtc, string TimeZone
 // AthleteName is passed in rather than read from the session: the athlete's name belongs to
 // Identity, which this module cannot see, so the caller joins it. See SchedulingEndpoints.
 /// <param name="ObservationDeductsSession">
-/// Always <c>false</c> on an Observation, which never deducts from a package, and <c>null</c> on
-/// Online and FaceToFace sessions, which deduct one when attended (BR-05).
+/// Whether marking this session Attended will consume a package session — the Admin's explicit
+/// choice, made when the observation was recorded (BR-07). A boolean on every Observation, and
+/// <c>null</c> on Online and FaceToFace sessions, which follow BR-05 and have no such choice to
+/// report. The schema cannot state that condition, so it is stated here: a null on an Observation
+/// is a contract violation, not a "no".
 /// </param>
 /// <param name="EventTypeId">
 /// The Calendly session type this was booked as, for choosing a new time with
@@ -79,7 +82,7 @@ public sealed record CreateManualSessionRequest(
 /// Records an Observation the coach carried out — watching an athlete compete or train.
 /// Observations are arranged in person and never appear on a Calendly booking page, so unlike
 /// every other session this API stores, one is created here rather than projected from Calendly
-/// (architecture A-03). It never deducts from a package, attended or not.
+/// (architecture A-03). The same Mark as Attended action then deducts it, subject to BR-07.
 /// <para>
 /// The dates may be in the past or the future: an observation is arranged directly with the
 /// athlete, so the Admin may record one they have just carried out or one they have agreed to
@@ -88,13 +91,19 @@ public sealed record CreateManualSessionRequest(
 /// </summary>
 /// <param name="AthleteProfileId">Whose observation it was. Admin-only, so it is named explicitly.</param>
 /// <param name="DeductSession">
-/// Ignored: an observation never deducts. Kept so older apps still work.
+/// Whether attending this observation should consume one package session (BR-07). Required, and
+/// deliberately not defaulted: the whole point of the field is that a human decided, rather than
+/// the server inferring it from how long the observation ran. Nothing is deducted now — the
+/// choice is stored and applied when the observation is marked Attended.
 /// </param>
 /// <param name="LocationOrPlatform">Where it happened — the UI calls this "relevant location or event details".</param>
 public sealed record CreateObservationRequest(
     Guid AthleteProfileId,
     DateTime StartUtc,
     DateTime EndUtc,
+    // Nullable so that an omitted field and an explicit null are both rejected rather than
+    // silently becoming false, which is the failure this field exists to prevent. No default, so
+    // the generated schema lists it as required.
     bool? DeductSession,
     string? LocationOrPlatform = null,
     ObservationKind? Kind = null);
@@ -132,10 +141,22 @@ public sealed record SaveObservationRequestRequest(
     ObservationKind? Kind = null);
 
 /// <summary>
-/// The Admin's decision. Each field is an override of what the athlete asked for, and <c>null</c>
-/// means "accept it as requested", so an Admin who changes nothing sends an empty body.
+/// The Admin's decision. Everything but <paramref name="DeductSession"/> is an override of what
+/// the athlete asked for, and <c>null</c> on any of them means "accept it as requested" — so an
+/// Admin who changes nothing sends only the one field they must.
 /// </summary>
-/// <param name="DeductSession">Ignored: an observation never deducts. Kept so older apps still work.</param>
+/// <param name="DeductSession">
+/// BR-07, and the reason this cannot be a bare accept. Whether attending the observation will
+/// consume one package session is the Admin's explicit choice, made when the session is
+/// recorded; an athlete can never make it, so it does not appear on the request and has to be
+/// answered here. Nullable with no default so that an omitted field and an explicit null are
+/// both rejected rather than silently becoming false, exactly as on
+/// <see cref="CreateObservationRequest"/>.
+/// <para>
+/// Nothing is deducted by accepting. The session is created Scheduled, a booking never deducts
+/// (BR-04), and the choice is applied later at Mark as Attended.
+/// </para>
+/// </param>
 public sealed record AcceptObservationRequestRequest(
     bool? DeductSession,
     DateTime? RequestedStartUtc = null,

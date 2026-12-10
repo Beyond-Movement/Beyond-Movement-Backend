@@ -38,19 +38,36 @@ public sealed class AttendanceTests
     }
 
     [Theory]
-    [InlineData(30)]
-    [InlineData(90)]
-    [InlineData(240)]
-    public void An_observation_never_consumes_whatever_its_duration_or_outcome(int minutes)
+    [InlineData(30, true, 1)]
+    [InlineData(30, false, 0)]
+    [InlineData(60, true, 1)]     // the old rule said 0 here; the Admin's choice now decides
+    [InlineData(90, false, 0)]    // and 1 here
+    [InlineData(240, true, 1)]
+    public void Observation_consumes_what_the_Admin_chose_whatever_its_duration(
+        int minutes, bool deducts, int expected)
     {
-        // Observations sit outside the package's sessions.
+        // BR-07. Every pair below crosses the old hour threshold in one direction or the other,
+        // which is the point: duration no longer has a vote.
         var session = Session.CreateObservation(
-            Guid.NewGuid(), Guid.NewGuid(), Now, Now.AddMinutes(minutes), "Regional final", Now);
+            Guid.NewGuid(), Guid.NewGuid(), Now, Now.AddMinutes(minutes), "Regional final",
+            deductsSession: deducts, Now);
 
         Assert.Equal(DeliveryType.Observation, session.DeliveryType);
-        Assert.False(session.ObservationDeductsSession);
-        Assert.Equal(0, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
-        Assert.Equal(0, session.ConsumptionFor(SessionStatus.NoShow, noShowDeducts: true));
+        Assert.Equal(deducts, session.ObservationDeductsSession);
+        Assert.Equal(expected, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
+    }
+
+    [Fact]
+    public void Recording_an_observation_that_will_deduct_still_deducts_nothing_yet()
+    {
+        var session = Session.CreateObservation(
+            Guid.NewGuid(), Guid.NewGuid(), Now, Now.AddMinutes(90), "Regional final",
+            deductsSession: true, Now);
+
+        // BR-04 outranks the choice: the decision is recorded, not applied. Only Resolve applies it.
+        Assert.Equal(SessionStatus.Scheduled, session.Status);
+        Assert.Equal(0, session.ConsumedSessionCount);
+        Assert.True(session.ObservationDeductsSession);
     }
 
     [Fact]
@@ -60,13 +77,13 @@ public sealed class AttendanceTests
 
         var session = Session.CreateObservation(
             Guid.NewGuid(), Guid.NewGuid(), future, future.AddMinutes(90), "Tournament venue",
-            Now);
+            deductsSession: true, Now);
 
         // An observation is arranged directly with the athlete, so it may be recorded before it
         // happens. Nothing in the domain treats a future start differently.
         Assert.Equal(future, session.ScheduledStartUtc);
         Assert.Equal(SessionStatus.Scheduled, session.Status);
-        Assert.Equal(0, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
+        Assert.Equal(1, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
     }
 
     [Fact]
@@ -188,7 +205,7 @@ public sealed class AttendanceTests
     {
         var session = Session.CreateObservation(
             Guid.NewGuid(), Guid.NewGuid(), Now, Now.AddMinutes(90), "Club championship",
-            Now);
+            deductsSession: true, Now);
 
         Assert.Null(session.CalendlyEventUri);
         Assert.Null(session.CalendlyInviteeUri);

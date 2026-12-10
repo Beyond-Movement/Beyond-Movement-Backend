@@ -207,8 +207,12 @@ public static class ObservationRequestEndpoints
                 "two - so an accepted request without its session cannot exist. The response " +
                 "carries both as they now stand, so the app can replace its copy of the request " +
                 "and add the session without re-reading either. " +
-                "An observation NEVER DEDUCTS from a package, attended or not; deductSession " +
-                "is no longer needed and is ignored if an older app sends it. NO ACTIVE PACKAGE IS REQUIRED to accept - as with " +
+                "deductSession is REQUIRED and is the Admin's explicit BR-07 choice about " +
+                "whether attending this observation will consume one package session. The " +
+                "athlete never had that choice to make, which is why it is not on the request " +
+                "and must be answered here. NOTHING IS DEDUCTED NOW: the session is created " +
+                "Scheduled, a booking never deducts (BR-04), and the choice is stored and " +
+                "applied at Mark as Attended. NO ACTIVE PACKAGE IS REQUIRED to accept - as with " +
                 "POST /sessions/observations, the balance is only checked when attendance is " +
                 "recorded. " +
                 "requestedStartUtc, location, details and requestedDurationMinutes are OVERRIDES: " +

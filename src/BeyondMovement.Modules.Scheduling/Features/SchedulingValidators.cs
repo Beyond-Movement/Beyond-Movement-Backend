@@ -49,6 +49,12 @@ public sealed class CreateObservationValidator : AbstractValidator<CreateObserva
     {
         RuleFor(x => x.AthleteProfileId).NotEmpty();
 
+        // BR-07. NotNull rather than NotEmpty: NotEmpty on a bool? treats false as empty, and
+        // false is the answer the Admin most often means to give.
+        RuleFor(x => x.DeductSession).NotNull()
+            .WithName("deductSession")
+            .WithMessage("deductSession is required: choose whether this observation consumes a session.");
+
         // Deliberately no rule against a start in the future. An observation may be recorded
         // ahead of time, and only the range below constrains how far apart the two dates sit.
         RuleFor(x => x.StartUtc).Must(x => x.Kind == DateTimeKind.Utc)
@@ -120,8 +126,12 @@ public sealed class AcceptObservationRequestValidator : AbstractValidator<Accept
 {
     public AcceptObservationRequestValidator()
     {
-        // deductSession is no longer asked: an observation never deducts. Older apps that still
-        // send it are accepted and the value is ignored.
+        // BR-07. NotNull rather than NotEmpty, for the reason CreateObservationValidator gives:
+        // NotEmpty on a bool? treats false as empty, and false is a real answer.
+        RuleFor(x => x.DeductSession).NotNull()
+            .WithName("deductSession")
+            .WithMessage("deductSession is required: choose whether this observation consumes a session.");
+
         When(x => x.RequestedStartUtc is not null, () =>
             RuleFor(x => x.RequestedStartUtc!.Value).Must(x => x.Kind == DateTimeKind.Utc)
                 .WithName("requestedStartUtc")

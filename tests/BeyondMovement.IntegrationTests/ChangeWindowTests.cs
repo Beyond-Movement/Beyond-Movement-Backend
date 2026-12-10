@@ -75,7 +75,7 @@ public sealed class ChangeWindowTests(MessagingApiFactory factory) : IClassFixtu
         var adminId = await factory.AdminIdAsync();
         var profileId = await factory.ProfileIdAsync(MessagingApiFactory.Casey);
         using var db = factory.Db();
-        var session = Session.CreateObservation(adminId, profileId, startUtc, startUtc.AddHours(2), "Club", DateTime.UtcNow);
+        var session = Session.CreateObservation(adminId, profileId, startUtc, startUtc.AddHours(2), "Club", true, DateTime.UtcNow);
         db.Context.Sessions.Add(session);
         await db.Context.SaveChangesAsync();
         return session.Id;

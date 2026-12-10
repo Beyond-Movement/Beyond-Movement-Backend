@@ -140,12 +140,21 @@ public sealed class Session
     }
 
     /// <summary>
-    /// An observation: arranged directly with the athlete and never in Calendly, recorded for a
-    /// date already past or one still to come. It never deducts from a package, attended or not:
-    /// observations sit outside the package's sessions.
+    /// A session this API created rather than Calendly. Observations are the only such sessions
+    /// (A-03): they are arranged in person and never appear on a booking page, so the Admin
+    /// records one directly — for a date already past, or one still to come — and the same Mark
+    /// as Attended action later applies <paramref name="deductsSession"/>.
+    /// <para>
+    /// Creating one deducts nothing whatever <paramref name="deductsSession"/> says: the session
+    /// starts Scheduled, and a scheduled session has never taken anything (BR-04).
+    /// </para>
     /// </summary>
+    /// <param name="deductsSession">
+    /// The Admin's explicit choice, recorded now and applied at Attend. Required — there is no
+    /// default, because inferring one is exactly what BR-07 used to do.
+    /// </param>
     public static Session CreateObservation(Guid coachId, Guid athleteProfileId, DateTime startUtc,
-        DateTime endUtc, string? locationOrPlatform, DateTime nowUtc,
+        DateTime endUtc, string? locationOrPlatform, bool deductsSession, DateTime nowUtc,
         ObservationKind kind = Domain.ObservationKind.Match) => new()
         {
             ObservationKind = kind,
@@ -156,8 +165,7 @@ public sealed class Session
             DurationMinutes = checked((int)(EnsureUtc(endUtc) - EnsureUtc(startUtc)).TotalMinutes),
             DeliveryType = DeliveryType.Observation,
             LocationOrPlatform = locationOrPlatform,
-            // Kept for the column's constraint and old rows; an observation never deducts.
-            ObservationDeductsSession = false,
+            ObservationDeductsSession = deductsSession,
             CreatedAtUtc = nowUtc,
             UpdatedAtUtc = nowUtc
         };
@@ -193,8 +201,8 @@ public sealed class Session
     /// deduction rules meet, so no caller has to remember any of them:
     /// <list type="bullet">
     /// <item>An ordinary attended session consumes one (BR-05).</item>
-    /// <item>An <b>observation</b> never consumes: observations sit outside the package's
-    /// sessions, attended or not (the coach's rule, December 2026, replacing BR-07's choice).</item>
+    /// <item>An attended <b>observation</b> consumes one exactly when the Admin said it should
+    /// when recording it (BR-07). Duration has nothing to do with it.</item>
     /// <item>A no-show consumes what the deployment's policy says, which defaults to nothing (A-04).</item>
     /// </list>
     /// Cancelled and scheduled sessions consume nothing — a booking never deducts (BR-04) and a
@@ -202,7 +210,10 @@ public sealed class Session
     /// </summary>
     public int ConsumptionFor(SessionStatus outcome, bool noShowDeducts) => outcome switch
     {
-        _ when DeliveryType == DeliveryType.Observation => 0,
+        // == true, not ?? throw: the column is only null on a row that predates the choice, and
+        // an observation whose decision was never recorded must not invent one and deduct.
+        SessionStatus.Attended when DeliveryType == DeliveryType.Observation =>
+            ObservationDeductsSession == true ? 1 : 0,
         SessionStatus.Attended => 1,
         SessionStatus.NoShow => noShowDeducts ? 1 : 0,
         _ => 0
