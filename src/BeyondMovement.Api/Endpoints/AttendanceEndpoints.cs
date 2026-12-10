@@ -187,7 +187,7 @@ public static class AttendanceEndpoints
         // choice cannot go missing between here and the database.
         var session = Session.CreateObservation(coachId, request.AthleteProfileId,
             request.StartUtc, request.EndUtc, request.LocationOrPlatform,
-            request.DeductSession!.Value, clock.UtcNow);
+            request.DeductSession!.Value, clock.UtcNow, request.Kind ?? ObservationKind.Match);
 
         db.Sessions.Add(session);
         await db.SaveChangesAsync(ct);

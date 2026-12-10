@@ -38,6 +38,7 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         b.Property(x => x.CalendlyInviteeUri).HasMaxLength(500);
         b.Property(x => x.CalendlyEventTypeUri).HasMaxLength(500);
         b.Property(x => x.DeliveryType).HasConversion<string>().HasMaxLength(30).IsRequired();
+        b.Property(x => x.ObservationKind).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         b.Property(x => x.LocationOrPlatform).HasMaxLength(500);
         b.Property(x => x.MeetingUrl).HasMaxLength(1000);
@@ -151,6 +152,7 @@ public sealed class ObservationRequestConfiguration : IEntityTypeConfiguration<O
         });
 
         b.HasKey(x => x.Id);
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
 
         b.Property(x => x.Location).IsRequired().HasMaxLength(ObservationRequest.MaxLocationLength);
         b.Property(x => x.Details).HasMaxLength(ObservationRequest.MaxDetailsLength);

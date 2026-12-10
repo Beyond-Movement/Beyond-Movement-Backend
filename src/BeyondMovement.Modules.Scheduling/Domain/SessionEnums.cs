@@ -20,3 +20,6 @@ public enum SchedulingChangeType { Booked, Cancelled, Rescheduled }
 /// </para>
 /// </summary>
 public enum ObservationRequestStatus { Pending, Accepted, Declined, Cancelled }
+
+/// <summary>What kind of observation: at the athlete's match, or watched online.</summary>
+public enum ObservationKind { Match, Online }

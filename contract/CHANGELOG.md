@@ -7,6 +7,33 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Observation planning: a week's notice, match or online, calendar, 2-day reminder
+
+**Additive, plus one new refusal.** Observations still never go to Calendly: the athlete asks, the
+coach accepts, and the session appears in the app's schedule.
+
+- **A week's notice.** `POST /me/observation-requests` and an athlete's `PUT` that **changes the
+  date** answer `400 OBSERVATION_NOTICE_TOO_SHORT` unless `requestedStartUtc` is at least 7 days
+  away. Editing other fields of a request whose match is now closer still works. The Admin's own
+  edits and acceptances are not bound.
+- **Match or online.**
+  - `kind: "Match" | "Online"` is accepted on the athlete's request, on the athlete's edit, and on
+    the Admin's `POST /sessions/observations`. Omitted means `Match`.
+  - Requests return `kind`.
+  - Every session returns `observationKind` (`Match` or `Online` for an observation, `null`
+    otherwise). Existing observations are `Match`.
+- **Add to calendar.** `GET /sessions/{id}/calendar-link` (the session's Admin or its athlete)
+  returns `{ path }`. Prefix it with the API's address and open it in the browser. It is a signed
+  `.ics` link, valid for a day, needing no sign-in, so the phone's calendar app can open it.
+  iPhone, Android and desktop calendars offer to add the event.
+- **2-day reminder.** The Admin gets "Observation in two days" 48 hours before an accepted
+  observation, on top of the usual 24-hour and 1-hour reminders. It respects the
+  session-reminders switch.
+- The coach's "Observation requested" notification now says whether it's a match (with the
+  location) or online.
+
+---
+
 ## Rescheduling in the app, and counters of the athlete's own changes
 
 **Additive.** Athletes, and the Admin, can now move a session without Calendly's reschedule page.

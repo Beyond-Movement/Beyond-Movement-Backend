@@ -624,14 +624,15 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         var packageId = await PurchaseAsync(admin, athleteUserId, "Observation request pack", sessions: 4);
         Assert.Equal(4, await RemainingAsync(admin, packageId));
 
-        // The athlete asks: nothing moves.
-        var start = DateTime.UtcNow.AddMinutes(2);
-        var id = await RequestAsync(athlete, start, "Maadi Club");
+        // The athlete asks, a week ahead as they must: nothing moves.
+        var id = await RequestAsync(athlete, Future(days: 8), "Maadi Club");
         Assert.Equal(4, await RemainingAsync(admin, packageId));
 
-        // The coach accepts, choosing that it will deduct: still nothing moves, because a
-        // scheduled session has never taken anything.
-        var sessionId = await AcceptAsync(admin, id, deductSession: true);
+        // The coach accepts, choosing that it will deduct - and, unbound by the week's notice,
+        // moves it to now so the test can attend it. Still nothing moves, because a scheduled
+        // session has never taken anything.
+        var start = DateTime.UtcNow.AddMinutes(2);
+        var sessionId = await AcceptAsync(admin, id, deductSession: true, startUtc: start);
         Assert.Equal(4, await RemainingAsync(admin, packageId));
 
         var session = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
@@ -969,6 +970,100 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         return client;
     }
 
+    // ======================================================== observation planning
+
+    [Fact]
+    public async Task A_request_needs_a_weeks_notice()
+    {
+        var athlete = await EligibleAthleteClientAsync(Athlete);
+
+        var tooSoon = await athlete.PostAsJsonAsync("/api/v1/me/observation-requests",
+            new { requestedStartUtc = DateTime.UtcNow.AddDays(6), location = "Club" });
+        Assert.Equal(HttpStatusCode.BadRequest, tooSoon.StatusCode);
+        Assert.Equal("OBSERVATION_NOTICE_TOO_SHORT",
+            (await tooSoon.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString());
+
+        var inTime = await athlete.PostAsJsonAsync("/api/v1/me/observation-requests",
+            new { requestedStartUtc = DateTime.UtcNow.AddDays(7).AddMinutes(5), location = "Club" });
+        Assert.Equal(HttpStatusCode.Created, inTime.StatusCode);
+    }
+
+    [Fact]
+    public async Task Editing_keeps_working_once_the_match_is_closer_than_a_week()
+    {
+        var athlete = await EligibleAthleteClientAsync(Athlete);
+        var start = Future(days: 9);
+        var id = await RequestAsync(athlete, start, "Club");
+
+        // Time passes: the match is now three days away.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            start = DateTime.UtcNow.AddDays(3);
+            await db.ObservationRequests.Where(x => x.Id == id)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.RequestedStartUtc, start));
+        }
+
+        var sameDate = await athlete.PutAsJsonAsync($"/api/v1/me/observation-requests/{id}",
+            new { requestedStartUtc = start, location = "Club, court 2" });
+        Assert.Equal(HttpStatusCode.OK, sameDate.StatusCode);
+
+        var closer = await athlete.PutAsJsonAsync($"/api/v1/me/observation-requests/{id}",
+            new { requestedStartUtc = start.AddDays(-1), location = "Club, court 2" });
+        Assert.Equal(HttpStatusCode.BadRequest, closer.StatusCode);
+    }
+
+    [Fact]
+    public async Task Match_or_online_is_kept_from_request_to_accepted_session()
+    {
+        var admin = await AdminClientAsync();
+        var athlete = await EligibleAthleteClientAsync(Athlete);
+
+        var online = await athlete.PostAsJsonAsync("/api/v1/me/observation-requests",
+            new { requestedStartUtc = Future(days: 10), location = "Zoom", kind = "Online" });
+        var request = await online.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Online", request.GetProperty("kind").GetString());
+
+        var sessionId = await AcceptAsync(admin, request.GetProperty("id").GetGuid(), deductSession: false);
+        var session = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
+        Assert.Equal("Online", session.GetProperty("observationKind").GetString());
+
+        // Omitted means Match, so apps that predate the choice keep working.
+        var plain = await RequestAsync(athlete, Future(days: 11), "Stadium");
+        var plainRequest = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/observation-requests/{plain}");
+        Assert.Equal("Match", plainRequest.GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task An_accepted_observation_can_be_added_to_a_calendar()
+    {
+        var admin = await AdminClientAsync();
+        var athlete = await EligibleAthleteClientAsync(Athlete);
+        var id = await RequestAsync(athlete, Future(days: 12), "Smash Club, Maadi");
+        var sessionId = await AcceptAsync(admin, id, deductSession: false);
+
+        var link = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}/calendar-link");
+        var path = link.GetProperty("path").GetString()!;
+
+        // The calendar app opens it with no sign-in.
+        var anonymous = factory.CreateClient();
+        var file = await anonymous.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal("text/calendar", file.Content.Headers.ContentType?.MediaType);
+        var ics = await file.Content.ReadAsStringAsync();
+        Assert.Contains("BEGIN:VEVENT", ics);
+        Assert.Contains("SUMMARY:Match observation:", ics);
+        Assert.Contains("LOCATION:Smash Club\\, Maadi", ics);
+        Assert.Contains($"UID:{sessionId}@beyondmovementbyn.com", ics);
+
+        // A link that was altered opens nothing.
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(path.Replace("sig=", "sig=x"))).StatusCode);
+
+        // Another athlete cannot get a link to it.
+        var other = await EligibleAthleteClientAsync(OtherAthlete);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/sessions/{sessionId}/calendar-link")).StatusCode);
+    }
+
     private static async Task<Guid> RequestAsync(
         HttpClient athlete, DateTime startUtc, string location, string? details = null)
     {
@@ -986,10 +1081,12 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
     }
 
     /// <summary>Accepts, and returns the id of the session it created.</summary>
-    private static async Task<Guid> AcceptAsync(HttpClient admin, Guid id, bool deductSession)
+    private static async Task<Guid> AcceptAsync(HttpClient admin, Guid id, bool deductSession,
+        DateTime? startUtc = null)
     {
         var response = await admin.PostAsJsonAsync(
-            $"/api/v1/observation-requests/{id}/accept", new { deductSession });
+            $"/api/v1/observation-requests/{id}/accept",
+            startUtc is null ? (object)new { deductSession } : new { deductSession, requestedStartUtc = startUtc });
 
         if (response.StatusCode != HttpStatusCode.OK)
             Assert.Fail($"accept {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
