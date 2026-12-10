@@ -324,10 +324,12 @@ public static class PurchasedPackageEndpoints
         // One query for the page's feature lines, not one per package. A hundred packages is
         // a legal page size, and a lookup per row would make this the slowest read in the API.
         var byPackage = await features.ForManyAsync([.. packages.Select(x => x.Id)], ct);
+        var observations = await PackageObservationCounts.ForAsync(db, [.. packages.Select(x => x.Id)], ct);
 
         return new PagedResult<PurchasedPackageResponse>(
             [.. packages.Select(x => x.ToResponse(
-                PurchasedPackageFeatureReader.Lookup(byPackage, x.Id)))],
+                PurchasedPackageFeatureReader.Lookup(byPackage, x.Id),
+                observations.GetValueOrDefault(x.Id)))],
             normalizedPage, normalizedSize, total);
     }
 
@@ -344,7 +346,8 @@ public static class PurchasedPackageEndpoints
 
         return package is null
             ? PackageErrors.PackageNotFound.ToProblem(http)
-            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct)));
+            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct),
+                (await PackageObservationCounts.ForAsync(db, [package.Id], ct)).GetValueOrDefault(package.Id)));
     }
 
     private static async Task<IResult> Detail(
@@ -357,7 +360,8 @@ public static class PurchasedPackageEndpoints
 
         return package is null
             ? PackageErrors.PackageNotFound.ToProblem(http)
-            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct)));
+            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct),
+                (await PackageObservationCounts.ForAsync(db, [package.Id], ct)).GetValueOrDefault(package.Id)));
     }
 
     /// <summary>
@@ -439,7 +443,8 @@ public static class PurchasedPackageEndpoints
 
         return package is null
             ? PackageErrors.PackageNotFound.ToProblem(http)
-            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct)));
+            : Results.Ok(package.ToResponse(await features.ForAsync(package.Id, ct),
+                (await PackageObservationCounts.ForAsync(db, [package.Id], ct)).GetValueOrDefault(package.Id)));
     }
 
     /// <summary>

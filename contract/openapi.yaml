@@ -2340,12 +2340,15 @@ paths:
         key returns the session that key already created rather than booking a second
         one, and returns 409 BOOKING_IN_PROGRESS with Retry-After while the first
         attempt is still in flight. Generate the key once per booking attempt and
-        keep it across retries. startUtc must be UTC, in the future, and match an
-        available slot exactly; timeZone is an IANA name such as Africa/Cairo and
-        is what the Calendly invitation is written in. locationKind is required only
-        when the session type offers a choice - 400 LOCATION_REQUIRED and LOCATION_INVALID
-        say which. Returns 201 with the created session, including meetingUrl for
-        an online session and the rescheduleUrl the app opens later.'
+        keep it across retries. WITHOUT AN ACTIVE PACKAGE an athlete may hold ONE
+        upcoming booking (Scheduled, not an observation); booking another answers
+        409 PACKAGE_REQUIRED_TO_BOOK_MORE until the coach confirms a package payment.
+        startUtc must be UTC, in the future, and match an available slot exactly;
+        timeZone is an IANA name such as Africa/Cairo and is what the Calendly invitation
+        is written in. locationKind is required only when the session type offers
+        a choice - 400 LOCATION_REQUIRED and LOCATION_INVALID say which. Returns 201
+        with the created session, including meetingUrl for an online session and the
+        rescheduleUrl the app opens later.'
       operationId: BookSession
       parameters:
       - name: Idempotency-Key
@@ -2399,6 +2402,74 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '503':
           description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/scheduling/athletes/{athleteProfileId}/bookings:
+    post:
+      tags:
+      - Scheduling
+      summary: The coach books one of her Calendly slots for an athlete.
+      description: The same booking as POST /scheduling/bookings - a real Calendly
+        booking, so the slot is taken on Calendly too - made by the coach for the
+        athlete whose profile id is in the route. Body, Idempotency-Key and errors
+        are as there. The athlete is told it is booked; the coach, who made it, is
+        not. The one-booking-without-a-package rule is the athlete's and does not
+        bind the coach. For a time outside Calendly, use POST /sessions/manual instead.
+      operationId: BookSessionForAthlete
+      parameters:
+      - name: athleteProfileId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookSessionRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
           content:
             application/problem+json:
               schema:
@@ -4013,6 +4084,58 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateObservationRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/sessions/manual:
+    post:
+      tags:
+      - Attendance
+      summary: Add a face-to-face or online session the coach arranged outside Calendly.
+      description: 'For a session agreed on WhatsApp or in person. It never exists
+        in Calendly, so Calendly does not block that time: the coach is trusted not
+        to double-book. Creating it deducts nothing (BR-04); marking it attended consumes
+        one session like any other (BR-05). It can be cancelled in the app but not
+        moved: to change the time, cancel it and add a new one. The athlete is notified
+        that it is booked. deliveryType must be FaceToFace or Online; startUtc and
+        endUtc must be UTC, in order, and no more than a day apart.'
+      operationId: CreateManualSession
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateManualSessionRequest'
         required: true
       responses:
         '201':
@@ -6731,6 +6854,31 @@ components:
       properties:
         email:
           type: string
+    CreateManualSessionRequest:
+      required:
+      - athleteProfileId
+      - startUtc
+      - endUtc
+      - deliveryType
+      type: object
+      properties:
+        athleteProfileId:
+          type: string
+          format: uuid
+        startUtc:
+          type: string
+          format: date-time
+        endUtc:
+          type: string
+          format: date-time
+        deliveryType:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/DeliveryType'
+        locationOrPlatform:
+          type:
+          - 'null'
+          - string
     CreateObservationRequest:
       required:
       - athleteProfileId
@@ -7511,7 +7659,9 @@ components:
           - 'null'
           - string
         consumedPackagePosition:
-          type: integer
+          type:
+          - 'null'
+          - integer
           format: int32
         attendedAtUtc:
           type:
@@ -7520,6 +7670,10 @@ components:
           format: date-time
         hasNotes:
           type: boolean
+        observationKind:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ObservationKind'
     PagedResultOfAthleteListItem:
       required:
       - items
@@ -7848,6 +8002,10 @@ components:
         updatedAtUtc:
           type: string
           format: date-time
+        observationsAttended:
+          type: integer
+          format: int32
+          default: 0
     PurchasedPackageStatus:
       enum:
       - Active

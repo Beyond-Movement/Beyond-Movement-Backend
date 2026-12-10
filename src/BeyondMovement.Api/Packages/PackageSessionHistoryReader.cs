@@ -29,14 +29,13 @@ namespace BeyondMovement.Api.Packages;
 /// own route reaches their own sessions there, exactly as the Admin's does.
 /// </param>
 /// <param name="Status">
-/// <c>Attended</c> or <c>NoShow</c>, and never anything else: a session only appears here because
-/// it consumed, and <c>CK_Sessions_ConsumedOnlyWhenResolved</c> allows consumption on those two
-/// statuses alone. A no-show is in this list because the coach chose to charge it — that is what
-/// makes it part of what the package was spent on.
+/// <c>Attended</c> or <c>NoShow</c>, and never anything else. A no-show is in this list because
+/// the coach chose to charge it.
 /// </param>
 /// <param name="ConsumedPackagePosition">
-/// The one-based position this deduction took in its package — the N in "Session N". Always
-/// present, because a row without a deduction is not in this list at all.
+/// The one-based position this deduction took in its package — the N in "Session N". <c>null</c>
+/// on an attended observation that deducted nothing: it is listed so the report shows it, but it
+/// used none of the package's sessions.
 /// <para>
 /// It is the order the sessions were <b>deducted</b> in, which is the order the coach resolved
 /// them. That is almost always the order they happened in, but a coach who marks Thursday's
@@ -63,9 +62,25 @@ public sealed record PackageSessionResponse(
     DeliveryType DeliveryType,
     SessionStatus Status,
     string? LocationOrPlatform,
-    int ConsumedPackagePosition,
+    int? ConsumedPackagePosition,
     DateTime? AttendedAtUtc,
-    bool HasNotes);
+    bool HasNotes,
+    ObservationKind? ObservationKind = null);
+
+/// <summary>Per package, how many attended observations it holds that deducted nothing.</summary>
+public static class PackageObservationCounts
+{
+    public static async Task<IReadOnlyDictionary<Guid, int>> ForAsync(
+        AppDbContext db, IReadOnlyCollection<Guid> packageIds, CancellationToken ct) =>
+        await db.Sessions.AsNoTracking()
+            .Where(x => x.PackageId != null && packageIds.Contains(x.PackageId.Value)
+                        && x.DeliveryType == DeliveryType.Observation
+                        && x.Status == SessionStatus.Attended
+                        && x.ConsumedSessionCount == 0)
+            .GroupBy(x => x.PackageId!.Value)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+}
 
 /// <summary>
 /// The sessions one purchased package was spent on, oldest first.
@@ -151,10 +166,13 @@ public sealed class PackageSessionHistoryReader(AppDbContext db)
         // CoachId is repeated even though the package resolved under it: it costs nothing, it is
         // served by the same rows, and it means a session that somehow belonged to another coach
         // could never surface here.
+        // Plus attended observations that deducted nothing: they used none of the package's
+        // sessions but happened during it, and the report shows them as observations.
         var query = db.Sessions.AsNoTracking()
             .Where(x => x.PackageId == packageId
                         && x.CoachId == coachId
-                        && x.ConsumedSessionCount > 0);
+                        && (x.ConsumedSessionCount > 0
+                            || (x.DeliveryType == DeliveryType.Observation && x.Status == SessionStatus.Attended)));
 
         var totalCount = await query.CountAsync(ct);
 
@@ -175,11 +193,11 @@ public sealed class PackageSessionHistoryReader(AppDbContext db)
                 x.DeliveryType,
                 x.Status,
                 x.LocationOrPlatform,
-                // Non-null on every row this query can return: the check constraint ties a
-                // position to a consumption, and nothing without a consumption is selected.
-                x.ConsumedPackagePosition!.Value,
+                // Null on an observation that deducted nothing.
+                x.ConsumedPackagePosition,
                 x.AttendedAtUtc,
-                db.SessionNotes.Any(note => note.SessionId == x.Id)))
+                db.SessionNotes.Any(note => note.SessionId == x.Id),
+                x.ObservationKind))
             .ToListAsync(ct);
 
         return new PagedResult<PackageSessionResponse>(items, page, pageSize, totalCount);

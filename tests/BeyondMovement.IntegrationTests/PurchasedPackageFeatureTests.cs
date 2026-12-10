@@ -128,7 +128,7 @@ public sealed class PurchasedPackageFeatureTests(PurchasedPackageFeatureApiFacto
         Assert.Equal(
             ["id", "athleteProfileId", "packageOptionId", "name", "totalSessions", "usedSessions",
              "remainingSessions", "includedFeatures", "features", "pricePaidMinor", "currency",
-             "startDate", "endDate", "status", "notes", "createdAtUtc", "updatedAtUtc"],
+             "startDate", "endDate", "status", "notes", "createdAtUtc", "updatedAtUtc", "observationsAttended"],
             package.EnumerateObject().Select(p => p.Name).ToArray());
 
         // Each line is exactly { text, code } and nothing more.

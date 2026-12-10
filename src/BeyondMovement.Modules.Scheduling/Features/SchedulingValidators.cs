@@ -17,6 +17,25 @@ public sealed class BookSessionValidator : AbstractValidator<BookSessionRequest>
     }
 }
 
+public sealed class CreateManualSessionValidator : AbstractValidator<CreateManualSessionRequest>
+{
+    public CreateManualSessionValidator()
+    {
+        RuleFor(x => x.AthleteProfileId).NotEmpty();
+        RuleFor(x => x.DeliveryType).NotNull()
+            .Must(x => x is DeliveryType.FaceToFace or DeliveryType.Online)
+            .WithName("deliveryType")
+            .WithMessage("deliveryType must be FaceToFace or Online.");
+        RuleFor(x => x.StartUtc).Must(x => x.Kind == DateTimeKind.Utc).WithMessage("StartUtc must be UTC.");
+        RuleFor(x => x.EndUtc).Must(x => x.Kind == DateTimeKind.Utc).WithMessage("EndUtc must be UTC.");
+        RuleFor(x => x.EndUtc).GreaterThan(x => x.StartUtc).WithMessage("EndUtc must be after StartUtc.");
+        RuleFor(x => x).Must(x => (x.EndUtc - x.StartUtc).TotalHours <= CreateObservationValidator.MaxObservationHours)
+            .WithName("endUtc")
+            .WithMessage($"A session may not be longer than {CreateObservationValidator.MaxObservationHours} hours.");
+        RuleFor(x => x.LocationOrPlatform).MaximumLength(500);
+    }
+}
+
 public sealed class CreateObservationValidator : AbstractValidator<CreateObservationRequest>
 {
     /// <summary>

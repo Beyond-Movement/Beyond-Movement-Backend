@@ -552,6 +552,45 @@ public sealed class NotificationTests(MessagingApiFactory factory) : IClassFixtu
         }
     }
 
+    [Fact]
+    public async Task What_the_coach_books_or_records_ahead_is_announced_to_the_athlete()
+    {
+        var admin = await factory.AdminAsync();
+        var adminId = await factory.AdminIdAsync();
+        var athleteId = await factory.UserIdAsync(MessagingApiFactory.Gray);
+        var profileId = await factory.ProfileIdAsync(MessagingApiFactory.Gray);
+        var start = DateTime.UtcNow.AddDays(5);
+
+        var observation = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        {
+            athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(2),
+            deductSession = false, kind = "Online"
+        });
+        Assert.Equal(HttpStatusCode.Created, observation.StatusCode);
+        var session = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = start.AddDays(1), endUtc = start.AddDays(1).AddHours(1),
+            deliveryType = "FaceToFace"
+        });
+        Assert.Equal(HttpStatusCode.Created, session.StatusCode);
+
+        using (var db = factory.Db()) await db.Get<SchedulingChangeNotificationJob>().RunAsync(CancellationToken.None);
+
+        using (var db = factory.Db())
+        {
+            var booked = await db.Context.Notifications
+                .Where(x => x.RecipientUserId == athleteId && x.Type == NotificationType.SessionBooked)
+                .Select(x => x.Body).ToListAsync();
+            Assert.Contains(booked, x => x.StartsWith("Your online observation is booked for"));
+            Assert.Contains(booked, x => x.StartsWith("Your face-to-face session is booked for"));
+
+            // The coach made them, so the coach is not told.
+            Assert.False(await db.Context.Notifications.AnyAsync(x =>
+                x.RecipientUserId == adminId && x.Type == NotificationType.SessionBooked
+                && x.Body.Contains("Gray")));
+        }
+    }
+
     // =================================================================== helpers
 
     private async Task PublishAsync(NotificationDraft draft)

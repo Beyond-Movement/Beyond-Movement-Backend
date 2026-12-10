@@ -335,7 +335,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
     }
 
     [Fact]
-    public async Task An_observation_the_coach_chose_not_to_deduct_is_not_in_the_list()
+    public async Task An_observation_the_coach_chose_not_to_deduct_is_listed_and_counted_apart()
     {
         var admin = await AdminClientAsync();
         var (athleteId, _) = await factory.NewAthleteAsync();
@@ -345,11 +345,16 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var sessionId = await ObservationAsync(admin, profileId, deductSession: false, Past);
         await AttendAsync(admin, sessionId);
 
-        // BR-07: the Admin said it does not deduct, so it took nothing and is not in the list.
-        Assert.Empty((await SessionsAsync(admin, packageId)).GetProperty("items").EnumerateArray());
+        // It took nothing, but it happened during the package, so the report shows it - with no
+        // position, and counted as an observation rather than a session.
+        var row = (await SessionsAsync(admin, packageId)).GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(sessionId, row.GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("consumedPackagePosition").ValueKind);
+        Assert.Equal("Match", row.GetProperty("observationKind").GetString());
 
         var package = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/packages/{packageId}");
         Assert.Equal(0, package.GetProperty("usedSessions").GetInt32());
+        Assert.Equal(1, package.GetProperty("observationsAttended").GetInt32());
     }
 
     // --- the whole mix, and the count that makes it trustworthy ---------------
@@ -360,7 +365,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
     /// none repeated. Everything else in this file is one half of this.
     /// </summary>
     [Fact]
-    public async Task The_list_holds_every_deduction_and_only_the_deductions()
+    public async Task The_list_holds_every_deduction_and_the_free_observations()
     {
         var admin = await AdminClientAsync();
         var (athleteId, _) = await factory.NewAthleteAsync();
@@ -393,9 +398,8 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var page = await SessionsAsync(admin, packageId);
         var ids = IdsOf(page);
 
-        Assert.Equal([attended, chargedNoShow, observation], ids);
+        Assert.Equal([attended, chargedNoShow, observation, freeObservation], ids);
         Assert.DoesNotContain(freeNoShow, ids);
-        Assert.DoesNotContain(freeObservation, ids);
         Assert.DoesNotContain(cancelled, ids);
         Assert.DoesNotContain(scheduled, ids);
 
@@ -405,10 +409,12 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
         var used = package.GetProperty("usedSessions").GetInt32();
 
         Assert.Equal(3, used);
-        Assert.Equal(used, page.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, package.GetProperty("observationsAttended").GetInt32());
+        Assert.Equal(used + 1, page.GetProperty("totalCount").GetInt32());
 
-        // 1..used exactly: no gap, no repeat.
+        // The deductions hold 1..used exactly: no gap, no repeat. The free observation has none.
         var positions = page.GetProperty("items").EnumerateArray()
+            .Where(x => x.GetProperty("consumedPackagePosition").ValueKind != JsonValueKind.Null)
             .Select(x => x.GetProperty("consumedPackagePosition").GetInt32())
             .ToArray();
 
@@ -771,7 +777,7 @@ public sealed class PackageSessionHistoryTests(PackageSessionHistoryApiFactory f
 
         Assert.Equal(
             ["id", "startUtc", "endUtc", "durationMinutes", "deliveryType", "status",
-             "locationOrPlatform", "consumedPackagePosition", "attendedAtUtc", "hasNotes"],
+             "locationOrPlatform", "consumedPackagePosition", "attendedAtUtc", "hasNotes", "observationKind"],
             row.EnumerateObject().Select(p => p.Name).ToArray());
 
         // Neither the coach's booking links nor the Calendly identifiers belong in a history

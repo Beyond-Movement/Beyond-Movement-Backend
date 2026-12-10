@@ -222,7 +222,10 @@ public sealed record PurchasedPackageResponse(
     PurchasedPackageStatus Status,
     string? Notes,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    // Attended observations during this package that used none of its sessions, so the report
+    // can read "4 sessions and 3 observations". Observations that deducted are in UsedSessions.
+    int ObservationsAttended = 0);
 
 public static class PurchasedPackageMapping
 {
@@ -238,8 +241,8 @@ public static class PurchasedPackageMapping
     /// </para>
     /// </summary>
     public static PurchasedPackageResponse ToResponse(
-        this PurchasedPackage x, IReadOnlyList<PackageFeature> features) => new(
+        this PurchasedPackage x, IReadOnlyList<PackageFeature> features, int observationsAttended = 0) => new(
         x.Id, x.AthleteProfileId, x.PackageOptionId, x.Name, x.TotalSessions, x.UsedSessions,
         x.RemainingSessions, x.IncludedFeatures, features, x.PricePaidMinor, x.Currency,
-        x.StartDate, x.EndDate, x.Status, x.Notes, x.CreatedAtUtc, x.UpdatedAtUtc);
+        x.StartDate, x.EndDate, x.Status, x.Notes, x.CreatedAtUtc, x.UpdatedAtUtc, observationsAttended);
 }

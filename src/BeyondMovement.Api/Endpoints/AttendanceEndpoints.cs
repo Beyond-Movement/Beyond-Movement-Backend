@@ -107,7 +107,59 @@ public static class AttendanceEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
+        sessions.MapPost("/manual", CreateManual)
+            .RequireAuthorization("AdminOnly")
+            .WithName("CreateManualSession")
+            .WithSummary("Add a face-to-face or online session the coach arranged outside Calendly.")
+            .WithDescription(
+                "For a session agreed on WhatsApp or in person. It never exists in Calendly, so " +
+                "Calendly does not block that time: the coach is trusted not to double-book. " +
+                "Creating it deducts nothing (BR-04); marking it attended consumes one session " +
+                "like any other (BR-05). It can be cancelled in the app but not moved: to change " +
+                "the time, cancel it and add a new one. The athlete is notified that it is booked. " +
+                "deliveryType must be FaceToFace or Online; startUtc and endUtc must be UTC, in " +
+                "order, and no more than a day apart.")
+            .Produces<SessionResponse>(StatusCodes.Status201Created)
+            .Produces<ApiProblemDetails>(StatusCodes.Status400BadRequest, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
+
         return app;
+    }
+
+    private static async Task<IResult> CreateManual(
+        CreateManualSessionRequest request, IValidator<CreateManualSessionRequest> validator,
+        AppDbContext db, IClock clock, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+    {
+        var validation = await validator.ValidateAsync(request, ct);
+        if (!validation.IsValid) return validation.ToValidationProblem(http);
+
+        if (!principal.TryGetIdentity(out var actorUserId, out var coachId)) return Results.Unauthorized();
+
+        var athlete = await (from profile in db.AthleteProfiles
+                             join user in db.Users on profile.UserId equals user.Id
+                             where profile.Id == request.AthleteProfileId
+                                   && profile.CoachId == coachId
+                                   && profile.DeletedAtUtc == null
+                             select user.FullName ?? user.Email).SingleOrDefaultAsync(ct);
+
+        if (athlete is null) return PricingErrors.AthleteNotFound.ToProblem(http);
+
+        var now = clock.UtcNow;
+        var session = Session.CreateManual(coachId, request.AthleteProfileId, request.StartUtc, request.EndUtc,
+            request.DeliveryType!.Value, request.LocationOrPlatform, now);
+        db.Sessions.Add(session);
+
+        // Booked, by the coach: the outbox tells the athlete and skips the coach who added it.
+        // Only a session still to come is worth announcing; one recorded after the fact is not.
+        if (session.ScheduledStartUtc > now)
+            db.SchedulingChanges.Add(SchedulingChange.Record(session.Id, SchedulingChangeType.Booked,
+                session.Id.ToString(), now, actorUserId, SchedulingActor.Coach, viaApp: true));
+
+        await db.SaveChangesAsync(ct);
+
+        return Results.Created($"/api/v1/sessions/{session.Id}", session.ToResponse(athlete));
     }
 
     private static async Task<IResult> Attend(
@@ -172,7 +224,7 @@ public static class AttendanceEndpoints
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
 
-        if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
+        if (!principal.TryGetIdentity(out var actorUserId, out var coachId)) return Results.Unauthorized();
 
         var athlete = await (from profile in db.AthleteProfiles
                              join user in db.Users on profile.UserId equals user.Id
@@ -190,6 +242,12 @@ public static class AttendanceEndpoints
             request.DeductSession!.Value, clock.UtcNow, request.Kind ?? ObservationKind.Match);
 
         db.Sessions.Add(session);
+
+        // Like any session the coach adds: one still to come is announced to the athlete.
+        if (session.ScheduledStartUtc > clock.UtcNow)
+            db.SchedulingChanges.Add(SchedulingChange.Record(session.Id, SchedulingChangeType.Booked,
+                session.Id.ToString(), clock.UtcNow, actorUserId, SchedulingActor.Coach, viaApp: true));
+
         await db.SaveChangesAsync(ct);
 
         return Results.Created($"/api/v1/sessions/{session.Id}", session.ToResponse(athlete));

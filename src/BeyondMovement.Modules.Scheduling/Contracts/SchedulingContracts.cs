@@ -69,6 +69,15 @@ public static class SessionMapping
         nowUtc < x.ScheduledStartUtc - AthleteChangeCutoff;
 }
 
+/// <summary>A face-to-face or online session the coach arranged outside Calendly and adds herself.</summary>
+public sealed record CreateManualSessionRequest(
+    Guid AthleteProfileId,
+    DateTime StartUtc,
+    DateTime EndUtc,
+    // FaceToFace or Online. Nullable so an omitted value is rejected rather than defaulted.
+    DeliveryType? DeliveryType,
+    string? LocationOrPlatform = null);
+
 /// <summary>
 /// Records an Observation the coach carried out — watching an athlete compete or train.
 /// Observations are arranged in person and never appear on a Calendly booking page, so unlike
