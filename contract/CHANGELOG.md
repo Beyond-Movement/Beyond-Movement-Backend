@@ -7,6 +7,21 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## One booking without a confirmed package
+
+**New refusal.** `POST /scheduling/bookings` answers `409 PACKAGE_REQUIRED_TO_BOOK_MORE` when the
+athlete has **no active package** and already holds **one** scheduled booking (observations do
+not count).
+
+- A new athlete can book one session while their payment is being confirmed. Once the coach
+  confirms a package, booking is open again.
+- Retrying a booking with the same `Idempotency-Key` still returns the original session.
+- Rescheduling is unaffected. Calendly's own booking page is outside the app and is not limited.
+- The app shows the message as it comes: "You can book more sessions once your package payment
+  is confirmed."
+
+---
+
 ## Observations on the package report
 
 **Additive, one field now nullable.** An observation the coach chose not to deduct still shows on

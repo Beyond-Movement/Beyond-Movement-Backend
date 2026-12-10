@@ -27,6 +27,12 @@ public static class SchedulingErrors
         $"Use a future UTC range of at most {MaxAvailabilityDays} days.", 400);
     public static readonly Error CalendlyUnavailable = new("CALENDLY_UNAVAILABLE", "Scheduling is temporarily unavailable.", 503);
     public static readonly Error EventTypeInvalid = new("EVENT_TYPE_INVALID", "This session type is unavailable.", 404);
+    /// <summary>
+    /// Without a confirmed package an athlete may hold one booking, so a new athlete can start
+    /// while payment is being confirmed. More waits for the payment.
+    /// </summary>
+    public static readonly Error PackageRequiredToBookMore = new("PACKAGE_REQUIRED_TO_BOOK_MORE",
+        "You can book more sessions once your package payment is confirmed.", 409);
     public static readonly Error SlotUnavailable = new("SLOT_UNAVAILABLE", "That time is no longer available.", 409);
     public static readonly Error SessionNotFound = new("SESSION_NOT_FOUND", "Session not found.", 404);
     public static readonly Error ObservationNoticeTooShort = new("OBSERVATION_NOTICE_TOO_SHORT",
