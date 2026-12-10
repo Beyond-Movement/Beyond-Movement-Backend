@@ -3,30 +3,50 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BeyondMovement.Modules.Scheduling.Calendly;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace BeyondMovement.Infrastructure.Calendly;
 
-public sealed class CalendlyClient(HttpClient http, IOptions<CalendlyOptions> options) : ICalendlyClient
+public sealed class CalendlyClient(
+    HttpClient http, IOptions<CalendlyOptions> options, IMemoryCache cache, ILogger<CalendlyClient> logger) : ICalendlyClient
 {
     private readonly CalendlyOptions _options = options.Value;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<CalendlyAccount> GetCurrentUserAsync(CancellationToken ct)
+    /// <summary>
+    /// Event types and the account change only when the coach edits Calendly, yet the Book screen
+    /// and every booking asked for them again, each one a round trip to Calendly before the
+    /// availability call could even start. A few minutes' staleness is invisible; the wait was not.
+    /// </summary>
+    public static readonly TimeSpan EventTypeCacheDuration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan AccountCacheDuration = TimeSpan.FromHours(1);
+
+    public Task<CalendlyAccount> GetCurrentUserAsync(CancellationToken ct) =>
+        CachedAsync("calendly:me", AccountCacheDuration, () => FetchCurrentUserAsync(ct));
+
+    private async Task<CalendlyAccount> FetchCurrentUserAsync(CancellationToken ct)
     {
         using var doc = await GetAsync("/users/me", ct);
         var r = doc.RootElement.GetProperty("resource");
         return new(r.GetProperty("uri").GetString()!, r.GetProperty("current_organization").GetString()!, r.GetProperty("name").GetString()!);
     }
 
-    public async Task<IReadOnlyList<CalendlyEventType>> GetEventTypesAsync(CancellationToken ct)
+    public Task<IReadOnlyList<CalendlyEventType>> GetEventTypesAsync(CancellationToken ct) =>
+        CachedAsync("calendly:event-types", EventTypeCacheDuration, () => FetchEventTypesAsync(ct));
+
+    private async Task<IReadOnlyList<CalendlyEventType>> FetchEventTypesAsync(CancellationToken ct)
     {
         var user = string.IsNullOrWhiteSpace(_options.UserUri) ? (await GetCurrentUserAsync(ct)).UserUri : _options.UserUri;
         var items = await GetAllAsync($"/event_types?user={Uri.EscapeDataString(user)}&active=true&count=100", ct);
         return items.Select(ParseEventType).ToArray();
     }
 
-    public async Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct)
+    public Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct) =>
+        CachedAsync($"calendly:event-type:{eventTypeUri}", EventTypeCacheDuration, () => FetchEventTypeAsync(eventTypeUri, ct));
+
+    private async Task<CalendlyEventType> FetchEventTypeAsync(string eventTypeUri, CancellationToken ct)
     {
         var uuid = eventTypeUri.TrimEnd('/').Split('/').Last();
         using var doc = await GetAsync($"/event_types/{Uri.EscapeDataString(uuid)}", ct);
@@ -90,6 +110,15 @@ public sealed class CalendlyClient(HttpClient http, IOptions<CalendlyOptions> op
         return result;
     }
 
+    /// <summary>Only successes are kept: a failure is asked again next time.</summary>
+    private async Task<T> CachedAsync<T>(string key, TimeSpan duration, Func<Task<T>> fetch)
+    {
+        if (cache.TryGetValue(key, out T? hit) && hit is not null) return hit;
+        var value = await fetch();
+        cache.Set(key, value, duration);
+        return value;
+    }
+
     private async Task<JsonDocument> GetAsync(string path, CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, path, null, ct);
@@ -138,6 +167,10 @@ public sealed class CalendlyClient(HttpClient http, IOptions<CalendlyOptions> op
                     _ when (int)response.StatusCode >= 500 => CalendlyFailureKind.Unavailable,
                     _ => CalendlyFailureKind.Unavailable
                 };
+                // Calendly's own reason, or a refusal shows up in the logs as nothing but a status.
+                var reason = await response.Content.ReadAsStringAsync(ct);
+                logger.LogWarning("Calendly {Method} {Path} returned {Status}: {Reason}", method, path,
+                    (int)response.StatusCode, reason.Length > 1000 ? reason[..1000] : reason);
                 response.Dispose();
                 throw new CalendlyApiException(kind, "Calendly rejected the request.", retryAfter);
             }

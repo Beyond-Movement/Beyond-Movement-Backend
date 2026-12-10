@@ -29,6 +29,9 @@ public sealed class SchedulingService(
         catch (CalendlyApiException ex) { return Result<IReadOnlyList<BookableSessionType>>.Failure(MapFailure(ex)); }
     }
 
+    /// <summary>How far ahead of now an availability window has to start for Calendly to accept it.</summary>
+    public static readonly TimeSpan AvailabilityLead = TimeSpan.FromMinutes(1);
+
     public async Task<Result<IReadOnlyList<AvailableSlot>>> GetAvailabilityAsync(
         string eventTypeId, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
@@ -42,7 +45,13 @@ public sealed class SchedulingService(
         // A window that has already begun - this week, asked for from its first day, or from a
         // moment the app fixed a few seconds or minutes ago - is answered from now. Refusing it
         // made the athlete's screen show an error straight after a successful booking.
-        if (fromUtc < now) fromUtc = now;
+        //
+        // From a minute ahead, not from now: Calendly refuses a start_time that is not in the
+        // future, and "now" is already in the past by the time the request reaches it. That
+        // refusal came back as "That time is no longer available" on the slots list.
+        var earliest = now.Add(AvailabilityLead);
+        if (fromUtc < earliest) fromUtc = earliest;
+        if (toUtc <= fromUtc) return Result<IReadOnlyList<AvailableSlot>>.Success([]);
         try
         {
             // Independent calls, made together: the athlete waits for the slower of the two
