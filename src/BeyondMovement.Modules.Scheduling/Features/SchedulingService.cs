@@ -105,7 +105,7 @@ public sealed class SchedulingService(
             catch (DbUpdateException) { return Result<SessionResponse>.Failure(SchedulingErrors.BookingInProgress); }
 
             var created = await calendly.CreateInviteeAsync(new(mapping.Uri, request.StartUtc, athleteName,
-                athleteEmail, request.TimeZone, request.LocationKind, request.Location), ct);
+                athleteEmail, request.TimeZone, request.LocationKind, LocationValue(eventType, request.LocationKind, request.Location)), ct);
             var data = Map(created, mapping.DeliveryType);
             var existing = await db.Sessions.FirstOrDefaultAsync(x =>
                 x.CalendlyEventUri == created.EventUri || x.CalendlyInviteeUri == created.Uri, ct);
@@ -195,19 +195,30 @@ public sealed class SchedulingService(
     }
 
     private static string Id(string uri) => uri.TrimEnd('/').Split('/').Last();
+    // The configured type is only the link's default: where the session actually is decides.
     private static CalendlySessionData Map(CalendlyInvitee x, DeliveryType delivery) => new(
-        x.EventUri, x.Uri, x.EventTypeUri, x.StartUtc, x.EndUtc, delivery, x.Location,
+        x.EventUri, x.Uri, x.EventTypeUri, x.StartUtc, x.EndUtc, CalendlyLocations.DeliveryFor(x.LocationType, delivery), x.Location,
         x.MeetingUrl, x.CancelUrl, x.RescheduleUrl);
+
+    /// <summary>
+    /// The location text sent to Calendly: what the athlete typed, or else the address Nanno set
+    /// on the link. Calendly requires it for an in-person booking even when it is the link's own.
+    /// </summary>
+    private static string? LocationValue(CalendlyEventType type, string? kind, string? typed) =>
+        !string.IsNullOrWhiteSpace(typed) ? typed
+        : kind is null ? null
+        : type.Locations.FirstOrDefault(x => string.Equals(x.Kind, kind, StringComparison.OrdinalIgnoreCase))?.Location;
 
     private static Error? ValidateLocation(CalendlyEventType type, BookSessionRequest request)
     {
         if (type.Locations.Count == 0)
             return request.LocationKind is null ? null : SchedulingErrors.LocationInvalid;
         if (string.IsNullOrWhiteSpace(request.LocationKind)) return SchedulingErrors.LocationRequired;
-        var option = type.Locations.SingleOrDefault(x => string.Equals(x.Kind, request.LocationKind, StringComparison.OrdinalIgnoreCase));
+        // First match, not Single: a link may list two addresses of the same kind.
+        var option = type.Locations.FirstOrDefault(x => string.Equals(x.Kind, request.LocationKind, StringComparison.OrdinalIgnoreCase));
         if (option is null) return SchedulingErrors.LocationInvalid;
-        var needsValue = option.Kind is "ask_invitee" or "outbound_call" || type.Locations.Count > 1 && option.Location is null;
-        return needsValue && string.IsNullOrWhiteSpace(request.Location) ? SchedulingErrors.LocationRequired : null;
+        return CalendlyLocations.NeedsValue(option) && string.IsNullOrWhiteSpace(request.Location)
+            ? SchedulingErrors.LocationRequired : null;
     }
 
     private static Error MapFailure(CalendlyApiException ex) => ex.Kind switch
@@ -296,7 +307,7 @@ public sealed class SchedulingService(
 
             // 1. The new time. Until this succeeds nothing has changed anywhere.
             created = await calendly.CreateInviteeAsync(new(mapping.Uri, request.StartUtc, athleteName, athleteEmail,
-                request.TimeZone, request.LocationKind, request.Location), ct);
+                request.TimeZone, request.LocationKind, LocationValue(eventType, request.LocationKind, request.Location)), ct);
 
             // 2. The old time. If Calendly refuses, undo step 1 rather than leave two bookings.
             await calendly.CancelEventAsync(session.CalendlyEventUri,

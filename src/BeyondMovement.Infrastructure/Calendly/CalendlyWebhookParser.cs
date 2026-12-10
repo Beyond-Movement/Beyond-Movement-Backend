@@ -20,14 +20,16 @@ public sealed class CalendlyWebhookParser : ICalendlyWebhookParser
         var start = payload.GetProperty("scheduled_event").GetProperty("start_time").GetDateTime().ToUniversalTime();
         var end = payload.GetProperty("scheduled_event").GetProperty("end_time").GetDateTime().ToUniversalTime();
         var scheduled = payload.GetProperty("scheduled_event");
-        var location = scheduled.TryGetProperty("location", out var l) && l.ValueKind == JsonValueKind.Object
-            ? Optional(l, "location") ?? Optional(l, "type") : null;
+        var hasLocation = scheduled.TryGetProperty("location", out var l) && l.ValueKind == JsonValueKind.Object;
+        var location = hasLocation ? Optional(l, "location") ?? Optional(l, "type") : null;
+        var joinUrl = hasLocation ? Optional(l, "join_url") : null;
         var invitee = new CalendlyInvitee(inviteeUri, eventUri, eventTypeUri,
             Required(payload, "email"), Required(payload, "name"), start, end,
             Optional(payload, "status") ?? "active", location,
-            location?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true ? location : null,
+            joinUrl ?? (location?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true ? location : null),
             Optional(payload, "cancel_url"), Optional(payload, "reschedule_url"),
-            Bool(payload, "rescheduled"), Optional(payload, "old_invitee"), Optional(payload, "new_invitee"));
+            Bool(payload, "rescheduled"), Optional(payload, "old_invitee"), Optional(payload, "new_invitee"),
+            hasLocation ? Optional(l, "type") : null);
         var keySource = $"{type}|{inviteeUri}|{created}";
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(keySource)));
         var hasCancellation = payload.TryGetProperty("cancellation", out var c) && c.ValueKind == JsonValueKind.Object;
