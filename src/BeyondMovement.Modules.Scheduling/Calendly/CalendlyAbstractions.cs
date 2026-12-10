@@ -10,7 +10,7 @@ public sealed record CalendlySlot(DateTime StartUtc, string SchedulingUrl);
 public sealed record CalendlyInvitee(string Uri, string EventUri, string EventTypeUri, string Email,
     string Name, DateTime StartUtc, DateTime EndUtc, string Status, string? Location,
     string? MeetingUrl, string? CancelUrl, string? RescheduleUrl, bool Rescheduled,
-    string? OldInviteeUri, string? NewInviteeUri);
+    string? OldInviteeUri, string? NewInviteeUri, string? LocationType = null);
 public sealed record CreateCalendlyInvitee(string EventTypeUri, DateTime StartUtc, string Name,
     string Email, string TimeZone, string? LocationKind, string? Location);
 

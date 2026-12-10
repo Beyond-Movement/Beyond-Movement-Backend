@@ -31,8 +31,11 @@ public sealed class FakeReschedulingCalendly : ICalendlyClient
     public HashSet<DateTime> Free { get; } = [];
     public HashSet<string> RefuseToCancel { get; } = [];
 
+    /// <summary>The link's location options. Empty, as most tests need, means "no location".</summary>
+    public List<CalendlyLocationOption> Locations { get; } = [];
+
     public Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct) =>
-        Task.FromResult(new CalendlyEventType(TypeUri, "Coaching", 60, true, "https://calendly.com/coach/coaching", []));
+        Task.FromResult(new CalendlyEventType(TypeUri, "Coaching", 60, true, "https://calendly.com/coach/coaching", [.. Locations]));
 
     public Task<IReadOnlyList<CalendlySlot>> GetAvailableTimesAsync(string eventTypeUri, DateTime fromUtc, DateTime toUtc,
         CancellationToken ct) =>
@@ -46,8 +49,10 @@ public sealed class FakeReschedulingCalendly : ICalendlyClient
         CreatedEvents[request.StartUtc] = $"https://api.calendly.com/scheduled_events/{id}";
         return Task.FromResult(new CalendlyInvitee(
             $"https://api.calendly.com/scheduled_events/{id}/invitees/{id}", $"https://api.calendly.com/scheduled_events/{id}",
-            TypeUri, request.Email, request.Name, request.StartUtc, request.StartUtc.AddHours(1), "active", "Zoom",
-            null, "https://calendly.test/cancel", "https://calendly.test/reschedule", false, null, null));
+            TypeUri, request.Email, request.Name, request.StartUtc, request.StartUtc.AddHours(1), "active",
+            request.Location ?? "Zoom", null, "https://calendly.test/cancel", "https://calendly.test/reschedule", false, null, null,
+            // As Calendly reports it on the scheduled event: "zoom", not the request's "zoom_conference".
+            request.LocationKind == "zoom_conference" ? "zoom" : request.LocationKind));
     }
 
     public Task CancelEventAsync(string eventUri, string? reason, CancellationToken ct)

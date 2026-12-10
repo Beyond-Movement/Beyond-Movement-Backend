@@ -73,8 +73,12 @@ public sealed class CalendlyClient(
             ["start_time"] = Utc(request.StartUtc),
             ["invitee"] = new { name = request.Name, email = request.Email, timezone = request.TimeZone }
         };
+        // Calendly's schema per kind: a video call or inbound call is the kind alone, and an empty
+        // "location" alongside it is refused - which surfaced as "time no longer available".
         if (request.LocationKind is not null)
-            payload["location"] = new { kind = request.LocationKind, location = request.Location };
+            payload["location"] = CalendlyLocations.AcceptsValue(request.LocationKind)
+                ? new Dictionary<string, object?> { ["kind"] = request.LocationKind, ["location"] = request.Location }
+                : new Dictionary<string, object?> { ["kind"] = request.LocationKind };
         using var response = await SendAsync(HttpMethod.Post, "/invitees", payload, ct);
         using var doc = await ReadAsync(response, ct);
         var invitee = doc.RootElement.GetProperty("resource");
@@ -188,12 +192,15 @@ public sealed class CalendlyClient(
 
     private static CalendlyInvitee ParseInvitee(JsonElement e, JsonElement i)
     {
-        var location = e.TryGetProperty("location", out var l) && l.ValueKind == JsonValueKind.Object ? String(l, "location") ?? String(l, "type") : null;
+        var hasLocation = e.TryGetProperty("location", out var l) && l.ValueKind == JsonValueKind.Object;
+        var location = hasLocation ? String(l, "location") ?? String(l, "type") : null;
+        var joinUrl = hasLocation ? String(l, "join_url") : null;
         return new(i.GetProperty("uri").GetString()!, e.GetProperty("uri").GetString()!, e.GetProperty("event_type").GetString()!,
             i.GetProperty("email").GetString()!, i.GetProperty("name").GetString()!, e.GetProperty("start_time").GetDateTime().ToUniversalTime(),
             e.GetProperty("end_time").GetDateTime().ToUniversalTime(), i.GetProperty("status").GetString()!, location,
-            location?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true ? location : null,
-            String(i, "cancel_url"), String(i, "reschedule_url"), Bool(i, "rescheduled"), String(i, "old_invitee"), String(i, "new_invitee"));
+            joinUrl ?? (location?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true ? location : null),
+            String(i, "cancel_url"), String(i, "reschedule_url"), Bool(i, "rescheduled"), String(i, "old_invitee"), String(i, "new_invitee"),
+            hasLocation ? String(l, "type") : null);
     }
     private static CalendlyEventType ParseEventType(JsonElement x)
     {
