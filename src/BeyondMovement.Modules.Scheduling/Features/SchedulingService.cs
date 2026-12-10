@@ -95,9 +95,9 @@ public sealed class SchedulingService(
             var eventType = await calendly.GetEventTypeAsync(mapping.Uri, ct);
             var locationFailure = ValidateLocation(eventType, request);
             if (locationFailure is not null) return Result<SessionResponse>.Failure(locationFailure);
-            var slots = await calendly.GetAvailableTimesAsync(mapping.Uri, request.StartUtc, request.StartUtc.AddMinutes(1), ct);
-            if (!slots.Any(x => x.StartUtc == request.StartUtc))
-                return Result<SessionResponse>.Failure(SchedulingErrors.SlotUnavailable);
+            // No separate "is it still free?" call first: Calendly refuses a time that is not an
+            // open slot when the booking is made, which comes back as SLOT_UNAVAILABLE below.
+            // Asking twice was a whole extra round trip on every booking (bug sheet #28).
 
             var operation = BookingOperation.Begin(athleteProfileId, key, clock.UtcNow);
             db.BookingOperations.Add(operation);
@@ -296,9 +296,9 @@ public sealed class SchedulingService(
             var locationFailure = ValidateLocation(eventType, new BookSessionRequest(
                 Id(mapping.Uri), request.StartUtc, request.TimeZone, request.LocationKind, request.Location));
             if (locationFailure is not null) return Result<SessionResponse>.Failure(locationFailure);
-            var slots = await calendly.GetAvailableTimesAsync(mapping.Uri, request.StartUtc, request.StartUtc.AddMinutes(1), ct);
-            if (!slots.Any(x => x.StartUtc == request.StartUtc))
-                return Result<SessionResponse>.Failure(SchedulingErrors.SlotUnavailable);
+            // No separate "is it still free?" call first: Calendly refuses a time that is not an
+            // open slot when the booking is made, which comes back as SLOT_UNAVAILABLE below.
+            // Asking twice was a whole extra round trip on every booking (bug sheet #28).
 
             operation = BookingOperation.Begin(session.AthleteProfileId, key, clock.UtcNow);
             db.BookingOperations.Add(operation);

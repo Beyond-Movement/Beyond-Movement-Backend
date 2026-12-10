@@ -37,13 +37,22 @@ public sealed class FakeReschedulingCalendly : ICalendlyClient
     public Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct) =>
         Task.FromResult(new CalendlyEventType(TypeUri, "Coaching", 60, true, "https://calendly.com/coach/coaching", [.. Locations]));
 
+    /// <summary>How often availability was asked for: a booking should not need to.</summary>
+    public int AvailabilityCalls;
+
     public Task<IReadOnlyList<CalendlySlot>> GetAvailableTimesAsync(string eventTypeUri, DateTime fromUtc, DateTime toUtc,
-        CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<CalendlySlot>>(
+        CancellationToken ct)
+    {
+        Interlocked.Increment(ref AvailabilityCalls);
+        return Task.FromResult<IReadOnlyList<CalendlySlot>>(
             [.. Free.Where(x => x >= fromUtc && x < toUtc).Select(x => new CalendlySlot(x, "https://calendly.com/x"))]);
+    }
 
     public Task<CalendlyInvitee> CreateInviteeAsync(CreateCalendlyInvitee request, CancellationToken ct)
     {
+        // As Calendly does: a time that is not an open slot is refused when booked.
+        if (!Free.Contains(request.StartUtc))
+            throw new CalendlyApiException(CalendlyFailureKind.Validation, "Calendly rejected the request.");
         Created.Enqueue(request);
         var id = Guid.NewGuid().ToString("N");
         CreatedEvents[request.StartUtc] = $"https://api.calendly.com/scheduled_events/{id}";
