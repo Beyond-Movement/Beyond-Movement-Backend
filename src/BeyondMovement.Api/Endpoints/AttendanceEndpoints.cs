@@ -224,7 +224,7 @@ public static class AttendanceEndpoints
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
 
-        if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
+        if (!principal.TryGetIdentity(out var actorUserId, out var coachId)) return Results.Unauthorized();
 
         var athlete = await (from profile in db.AthleteProfiles
                              join user in db.Users on profile.UserId equals user.Id
@@ -242,6 +242,12 @@ public static class AttendanceEndpoints
             request.DeductSession!.Value, clock.UtcNow, request.Kind ?? ObservationKind.Match);
 
         db.Sessions.Add(session);
+
+        // Like any session the coach adds: one still to come is announced to the athlete.
+        if (session.ScheduledStartUtc > clock.UtcNow)
+            db.SchedulingChanges.Add(SchedulingChange.Record(session.Id, SchedulingChangeType.Booked,
+                session.Id.ToString(), clock.UtcNow, actorUserId, SchedulingActor.Coach, viaApp: true));
+
         await db.SaveChangesAsync(ct);
 
         return Results.Created($"/api/v1/sessions/{session.Id}", session.ToResponse(athlete));

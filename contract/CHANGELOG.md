@@ -7,6 +7,16 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The athlete is told about everything the coach arranges ahead
+
+**Behaviour, no shape change.** An observation the coach records with `POST /sessions/observations`
+for a future date now notifies the athlete, as `POST /sessions/manual` and the coach's Calendly
+booking already do. The message names the kind, for example "Your online observation is booked
+for ..." or "Your match observation is booked for ...". One recorded after it happened is not
+announced.
+
+---
+
 ## The coach books Calendly slots for an athlete
 
 **Additive.** `POST /scheduling/athletes/{athleteProfileId}/bookings` (Admin only) is the same

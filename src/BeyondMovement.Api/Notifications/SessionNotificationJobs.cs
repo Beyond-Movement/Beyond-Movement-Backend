@@ -94,7 +94,9 @@ public sealed class SchedulingChangeNotificationJob(
         NotificationPerson athlete, DateTime now)
     {
         var when = NotificationText.When(session.ScheduledStartUtc, recipient.TimeZone, now);
-        var kind = NotificationText.Kind(session.DeliveryType);
+        var kind = session.DeliveryType == DeliveryType.Observation
+            ? session.ObservationKind == ObservationKind.Online ? "online observation" : "match observation"
+            : NotificationText.Kind(session.DeliveryType);
         var forCoach = recipient.Role == UserRole.Admin;
 
         var aKind = NotificationText.WithArticle(kind);
