@@ -450,7 +450,7 @@ public static class SchedulingEndpoints
     }
 
     private static async Task<IResult> CalendarFile(Guid id, long exp, string? sig, AppDbContext db,
-        SessionCalendar calendar, IClock clock, CancellationToken ct)
+        SessionCalendar calendar, IClock clock, HttpContext http, CancellationToken ct)
     {
         // A bad, expired or tampered link is simply not found: it reveals nothing about the id.
         if (!calendar.IsValid(id, exp, sig, clock.UtcNow)) return Results.NotFound();
@@ -458,8 +458,13 @@ public static class SchedulingEndpoints
         if (session is null) return Results.NotFound();
         var athleteName = await AthleteName(session.AthleteProfileId, db, ct) ?? "Athlete";
 
-        return Results.File(Encoding.UTF8.GetBytes(SessionCalendar.Ics(session, athleteName, clock.UtcNow)),
-            "text/calendar; charset=utf-8", $"beyond-movement-{session.ScheduledStartUtc:yyyy-MM-dd}.ics");
+        // Inline, not a download. The app opens this in iOS's in-app browser, which cannot save
+        // an attachment and just shows a blank page; inline, Safari shows its own event card with
+        // "Add to Calendar".
+        http.Response.Headers.ContentDisposition =
+            $"inline; filename=\"beyond-movement-{session.ScheduledStartUtc:yyyy-MM-dd}.ics\"";
+        return Results.Bytes(Encoding.UTF8.GetBytes(SessionCalendar.Ics(session, athleteName, clock.UtcNow)),
+            "text/calendar; charset=utf-8");
     }
 
     private static async Task<IResult> RescheduleInApp(Guid id, RescheduleSessionRequest request,

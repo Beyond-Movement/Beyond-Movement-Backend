@@ -58,7 +58,7 @@ public class AvailabilityRangeTests
     [Theory]
     [InlineData(-2)]      // this week, asked for from its first day
     [InlineData(-0.001)]  // a window the app fixed a few seconds ago
-    public async Task A_window_that_has_already_begun_is_answered_from_now(double startedDaysAgo)
+    public async Task A_window_that_has_already_begun_is_answered_from_just_ahead_of_now(double startedDaysAgo)
     {
         var (service, calendly) = Create();
         var from = Now.AddDays(startedDaysAgo);
@@ -66,7 +66,8 @@ public class AvailabilityRangeTests
         var result = await service.GetAvailabilityAsync("coaching", from, from.AddDays(7), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(Now, calendly.Asked!.Value.From);
+        // Calendly refuses a start that is not in the future; "now" is past by the time it arrives.
+        Assert.Equal(Now.Add(SchedulingService.AvailabilityLead), calendly.Asked!.Value.From);
         Assert.Equal(from.AddDays(7), calendly.Asked!.Value.To);
     }
 
@@ -80,6 +81,18 @@ public class AvailabilityRangeTests
 
         Assert.True(result.IsSuccess);
         Assert.Equal(from, calendly.Asked!.Value.From);
+    }
+
+    [Fact]
+    public async Task A_window_ending_within_the_lead_has_no_slots_and_never_asks_Calendly()
+    {
+        var (service, calendly) = Create();
+
+        var result = await service.GetAvailabilityAsync("coaching", Now.AddDays(-1), Now.AddSeconds(30), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value!);
+        Assert.Null(calendly.Asked);
     }
 
     public static TheoryData<DateTime, DateTime> Refused => new()

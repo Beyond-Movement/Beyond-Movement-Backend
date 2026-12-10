@@ -279,6 +279,7 @@ builder.Services.AddScoped<SessionNoteAttachmentService>();
 builder.Services.AddScoped<SessionNoteAttachmentCleanupJob>();
 builder.Services.AddSingleton<ICalendlyWebhookVerifier, CalendlyWebhookVerifier>();
 builder.Services.AddSingleton<ICalendlyWebhookParser, CalendlyWebhookParser>();
+builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>((sp, client) =>
 {
     var configured = sp.GetRequiredService<IOptions<CalendlyOptions>>().Value;
