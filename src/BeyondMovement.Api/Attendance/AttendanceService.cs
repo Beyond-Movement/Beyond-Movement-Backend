@@ -123,6 +123,14 @@ public sealed class AttendanceService(
 
             session.AttachToPackage(package.Id, package.UsedSessions);
         }
+        else if (session.DeliveryType == DeliveryType.Observation && sessionOutcome == SessionStatus.Attended)
+        {
+            // An observation that deducted nothing still belongs on the package's report.
+            var active = await db.PurchasedPackages.AsNoTracking()
+                .Where(x => x.AthleteProfileId == session.AthleteProfileId && x.Status == PurchasedPackageStatus.Active)
+                .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+            if (active is { } activeId) session.RecordAgainstPackage(activeId);
+        }
 
         try
         {

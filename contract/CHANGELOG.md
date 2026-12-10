@@ -7,6 +7,23 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Observations on the package report
+
+**Additive, one field now nullable.** An observation the coach chose not to deduct still shows on
+the package it happened during, so the report can read "4 sessions and 3 observations".
+
+- When an observation is marked **attended without deducting**, it is filed under the athlete's
+  active package, if they have one. It takes no position and changes no balance.
+- `GET /packages/{id}/sessions` and `GET /me/packages/{id}/sessions` list these observations
+  too. On these rows `consumedPackagePosition` is `null` (**now nullable**), and the list's
+  `totalCount` no longer equals `usedSessions`. Rows also carry `observationKind`.
+- Every purchased package returns `observationsAttended`, the number of these observations.
+  Observations that did deduct are counted in `usedSessions`.
+- The deduct choice is unchanged. It stays the coach's to make, and the app now starts it at
+  **off** for observations.
+
+---
+
 ## The coach adds face-to-face and online sessions herself
 
 **Additive.** `POST /sessions/manual` (Admin only) adds a session arranged outside Calendly, on

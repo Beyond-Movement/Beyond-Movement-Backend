@@ -7588,7 +7588,9 @@ components:
           - 'null'
           - string
         consumedPackagePosition:
-          type: integer
+          type:
+          - 'null'
+          - integer
           format: int32
         attendedAtUtc:
           type:
@@ -7597,6 +7599,10 @@ components:
           format: date-time
         hasNotes:
           type: boolean
+        observationKind:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/ObservationKind'
     PagedResultOfAthleteListItem:
       required:
       - items
@@ -7925,6 +7931,10 @@ components:
         updatedAtUtc:
           type: string
           format: date-time
+        observationsAttended:
+          type: integer
+          format: int32
+          default: 0
     PurchasedPackageStatus:
       enum:
       - Active

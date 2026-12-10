@@ -275,6 +275,18 @@ public sealed class Session
         ConsumedPackagePosition = consumedPackagePosition;
     }
 
+    /// <summary>
+    /// Files an attended observation that took nothing under the package it happened during, so
+    /// the package's report can show it beside the sessions: "4 sessions and 3 observations".
+    /// It has no position, because it used none of the package's sessions.
+    /// </summary>
+    public void RecordAgainstPackage(Guid packageId)
+    {
+        if (DeliveryType != DeliveryType.Observation || Status != SessionStatus.Attended || ConsumedSessionCount != 0)
+            throw new InvalidOperationException("Only an attended observation that deducted nothing is recorded this way.");
+        PackageId = packageId;
+    }
+
     private static DateTime EnsureUtc(DateTime value) => value.Kind == DateTimeKind.Utc
         ? value : value.ToUniversalTime();
 }
