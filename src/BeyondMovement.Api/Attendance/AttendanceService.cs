@@ -85,7 +85,9 @@ public sealed class AttendanceService(
         // observation the choice the Admin recorded when creating it (BR-07). A no-show is the
         // coach's explicit decision for this one session; endpoint validation guarantees it is
         // present. Two different deductSession fields, deliberately: one decided then, one now.
-        var consumed = outcome == AttendanceOutcome.NoShow
+        // An observation never deducts, whatever the outcome or the choice sent.
+        var consumed = session.DeliveryType == DeliveryType.Observation ? 0
+            : outcome == AttendanceOutcome.NoShow
             ? deductSession == true ? 1 : 0
             : session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false);
 

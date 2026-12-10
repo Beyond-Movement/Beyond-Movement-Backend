@@ -321,15 +321,15 @@ public sealed class NotificationTests(MessagingApiFactory factory) : IClassFixtu
 
         for (var i = 0; i < 2; i++)
         {
-            var observation = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+            var session = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
             {
                 athleteProfileId = profileId,
                 startUtc = new DateTime(2026, 3, 2 + i, 9, 0, 0, DateTimeKind.Utc),
                 endUtc = new DateTime(2026, 3, 2 + i, 10, 30, 0, DateTimeKind.Utc),
                 locationOrPlatform = "Club",
-                deductSession = true
+                deliveryType = "FaceToFace"
             });
-            var sessionId = (await observation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var sessionId = (await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
             var attended = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
             Assert.Equal(HttpStatusCode.OK, attended.StatusCode);
         }
@@ -529,8 +529,7 @@ public sealed class NotificationTests(MessagingApiFactory factory) : IClassFixtu
         using (var db = factory.Db())
         {
             var start = now.AddHours(40);
-            var o = Session.CreateObservation(adminId, profileId, start, start.AddHours(2), "Stadium", false,
-                now.AddDays(-5), ObservationKind.Match);
+            var o = Session.CreateObservation(adminId, profileId, start, start.AddHours(2), "Stadium", now.AddDays(-5), ObservationKind.Match);
             db.Context.Sessions.Add(o);
             observation = o.Id;
             ordinary = AddSession(db, adminId, profileId, now.AddHours(40), now.AddDays(-5));

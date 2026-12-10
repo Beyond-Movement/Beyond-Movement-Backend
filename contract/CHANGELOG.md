@@ -7,6 +7,21 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Observations never deduct from a package
+
+**Behaviour change, no shape change.** Observations sit outside the package's sessions.
+
+- Attending an observation, or marking it a no-show, consumes nothing, whatever `deductSession`
+  says. `observationDeductsSession` is always `false` on an observation.
+- `deductSession` is no longer required on `POST /sessions/observations` or on
+  `POST /observation-requests/{id}/accept`. If an older app sends it, it is ignored.
+- `POST /sessions/{id}/attend` with `NoShow` still asks for `deductSession`, but for an
+  observation it is ignored. The app sends `false`.
+- To deduct for something arranged outside Calendly, add it as a face-to-face or online session
+  (`POST /sessions/manual`).
+
+---
+
 ## The coach adds face-to-face and online sessions herself
 
 **Additive.** `POST /sessions/manual` (Admin only) adds a session arranged outside Calendly, on
@@ -20,7 +35,7 @@ WhatsApp or in person.
 - It can be cancelled (`POST /sessions/{id}/cancel`) but not moved. To change the time, cancel it
   and add a new one. Its `rescheduleUrl` is `null`.
 - A session still to come notifies the athlete: "Your face-to-face session is booked for ...".
-- Observations keep their own endpoint. The app's "Add session" screen offers all four:
+- Observations keep their own endpoint. The app's Record Session screen offers all four:
   Face to Face Session, Online Session, Match Observation and Online Observation.
 
 ---

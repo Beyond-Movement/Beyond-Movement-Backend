@@ -155,7 +155,7 @@ public sealed class ObservationRequestService(AppDbContext db, IClock clock, IAu
         var session = Session.CreateObservation(
             observationRequest.CoachId, observationRequest.AthleteProfileId,
             observationRequest.RequestedStartUtc, observationRequest.RequestedEndUtc,
-            observationRequest.Location, request.DeductSession!.Value, now, observationRequest.Kind);
+            observationRequest.Location, now, observationRequest.Kind);
 
         db.Sessions.Add(session);
 
@@ -181,7 +181,7 @@ public sealed class ObservationRequestService(AppDbContext db, IClock clock, IAu
             "ObservationRequestAccepted",
             actorUserId,
             $"observationRequest={observationRequest.Id} session={session.Id} " +
-            $"athleteProfile={observationRequest.AthleteProfileId} deductSession={request.DeductSession!.Value}",
+            $"athleteProfile={observationRequest.AthleteProfileId}",
             ct);
 
         await transaction.CommitAsync(ct);

@@ -448,17 +448,17 @@ public sealed class PurchasedPackageFeatureTests(PurchasedPackageFeatureApiFacto
 
         var start = new DateTime(2026, 3, 2, 9, 0, 0, DateTimeKind.Utc);
 
-        var observation = await admin.PostAsJsonAsync("/api/v1/sessions/observations", new
+        var created = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
         {
             athleteProfileId = profileId,
             startUtc = start,
             endUtc = start.AddMinutes(60),
-            locationOrPlatform = "Regional final",
-            deductSession = true
+            locationOrPlatform = "Club gym",
+            deliveryType = "FaceToFace"
         });
 
-        observation.EnsureSuccessStatusCode();
-        var sessionId = (await observation.Content.ReadFromJsonAsync<JsonElement>())
+        created.EnsureSuccessStatusCode();
+        var sessionId = (await created.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("id").GetGuid();
 
         var attended = await admin.PostAsJsonAsync(

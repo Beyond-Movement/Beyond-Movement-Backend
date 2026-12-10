@@ -103,12 +103,8 @@ public sealed class SchemaNormalizingTransformer : IOpenApiSchemaTransformer
         else if (type == typeof(SessionResponse))
         {
             Limit(schema, "observationDeductsSession", s => s.Description =
-                "Whether marking this session Attended will consume a package session - the " +
-                "Admin's explicit choice, made when the observation was recorded (BR-07). A " +
-                "boolean on every session whose deliveryType is Observation, and null on Online " +
-                "and FaceToFace sessions, which follow BR-05 and have no such choice to report. " +
-                "The schema cannot express that condition, so it is stated here: a null on an " +
-                "Observation is a contract violation, not a \"no\".");
+                "Always false on an Observation, which never deducts from a package, and null " +
+                "on Online and FaceToFace sessions, which deduct one when attended (BR-05).");
         }
     }
 

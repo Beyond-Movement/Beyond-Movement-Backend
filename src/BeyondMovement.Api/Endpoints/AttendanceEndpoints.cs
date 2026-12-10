@@ -92,12 +92,9 @@ public static class AttendanceEndpoints
                 "directly; everything else is projected from Calendly and cannot be created " +
                 "here. The dates may be in the past or the future - an observation already " +
                 "carried out, or one agreed for next week. " +
-                "deductSession is required and is the Admin's explicit choice about whether " +
-                "attending this observation consumes one package session (BR-07): true consumes " +
-                "exactly one, false consumes none, and duration has no bearing on it. Creating " +
-                "the observation deducts nothing whichever is chosen - the session is created " +
-                "Scheduled and a booking never deducts (BR-04). The choice is stored, returned " +
-                "as observationDeductsSession, and applied when the session is marked attended. " +
+                "An observation never deducts from a package, attended or marked a no-show: " +
+                "observations sit outside the package's sessions. deductSession is no longer " +
+                "needed and is ignored if sent; observationDeductsSession is always false. " +
                 "startUtc and endUtc must both be UTC and in order, and may not span more than a " +
                 "day. athleteProfileId is the profile id carried on every session, not the " +
                 "athlete's user id.")
@@ -235,11 +232,10 @@ public static class AttendanceEndpoints
 
         if (athlete is null) return PricingErrors.AthleteNotFound.ToProblem(http);
 
-        // Validation guarantees DeductSession is present; the domain takes a plain bool so the
-        // choice cannot go missing between here and the database.
+        // deductSession is ignored if sent: an observation never deducts.
         var session = Session.CreateObservation(coachId, request.AthleteProfileId,
             request.StartUtc, request.EndUtc, request.LocationOrPlatform,
-            request.DeductSession!.Value, clock.UtcNow, request.Kind ?? ObservationKind.Match);
+            clock.UtcNow, request.Kind ?? ObservationKind.Match);
 
         db.Sessions.Add(session);
         await db.SaveChangesAsync(ct);

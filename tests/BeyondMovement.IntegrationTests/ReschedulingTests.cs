@@ -237,7 +237,7 @@ public sealed class ReschedulingTests(ReschedulingApiFactory factory) : IClassFi
             var profileId = await ProfileIdAsync(db, ReschedulingApiFactory.Athlete);
             var adminId = await UserIdAsync(db, ApiFactory.AdminEmail);
             var start = DateTime.UtcNow.AddDays(5);
-            var s = Session.CreateObservation(adminId, profileId, start, start.AddHours(1), "Club", false, DateTime.UtcNow);
+            var s = Session.CreateObservation(adminId, profileId, start, start.AddHours(1), "Club", DateTime.UtcNow);
             db.Sessions.Add(s);
             await db.SaveChangesAsync();
             observation = s.Id;

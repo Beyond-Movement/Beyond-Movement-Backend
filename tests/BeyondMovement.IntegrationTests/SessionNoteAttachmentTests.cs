@@ -837,7 +837,7 @@ public sealed class SessionNoteAttachmentTests(SessionNoteAttachmentApiFactory f
 
         var start = DateTime.UtcNow.AddDays(-1);
         var session = Session.CreateObservation(
-            coachId, athleteProfileId, start, start.AddMinutes(60), "Pool", deductsSession: false, clock.UtcNow);
+            coachId, athleteProfileId, start, start.AddMinutes(60), "Pool", clock.UtcNow);
 
         scope.Db.Sessions.Add(session);
         await scope.Db.SaveChangesAsync();

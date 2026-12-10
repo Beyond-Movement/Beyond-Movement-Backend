@@ -428,8 +428,8 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         Assert.Equal(60, session.GetProperty("durationMinutes").GetInt32());
         Assert.Equal("Maadi Club", session.GetProperty("locationOrPlatform").GetString());
 
-        // BR-07 stored for Mark as Attended, not applied now.
-        Assert.True(session.GetProperty("observationDeductsSession").GetBoolean());
+        // An observation never deducts, whatever an older app sends.
+        Assert.False(session.GetProperty("observationDeductsSession").GetBoolean());
 
         // Calendly was never involved, so there is no meeting or reschedule link.
         Assert.Equal(JsonValueKind.Null, session.GetProperty("meetingUrl").ValueKind);
@@ -476,18 +476,17 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task Accepting_without_the_deduction_choice_is_refused()
+    public async Task Accepting_needs_no_deduction_choice()
     {
         var admin = await AdminClientAsync();
         var athlete = await EligibleAthleteClientAsync(Athlete);
         var id = await RequestAsync(athlete, Future(days: 34), "Maadi Club");
 
-        // BR-07 is the Admin's explicit choice and has no default, so an accept that does not
-        // make it creates nothing.
+        // Observations never deduct, so there is nothing to choose.
         var response = await admin.PostAsJsonAsync($"/api/v1/observation-requests/{id}/accept", new { });
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(0, await SessionCountAsync(id));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, await SessionCountAsync(id));
     }
 
     /// <summary>
@@ -628,9 +627,8 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         var id = await RequestAsync(athlete, Future(days: 8), "Maadi Club");
         Assert.Equal(4, await RemainingAsync(admin, packageId));
 
-        // The coach accepts, choosing that it will deduct - and, unbound by the week's notice,
-        // moves it to now so the test can attend it. Still nothing moves, because a scheduled
-        // session has never taken anything.
+        // The coach accepts - and, unbound by the week's notice, moves it to now so the test can
+        // attend it. Still nothing moves.
         var start = DateTime.UtcNow.AddMinutes(2);
         var sessionId = await AcceptAsync(admin, id, deductSession: true, startUtc: start);
         Assert.Equal(4, await RemainingAsync(admin, packageId));
@@ -638,15 +636,15 @@ public sealed class ObservationRequestTests(AthleteApiFactory factory) : IClassF
         var session = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{sessionId}");
         Assert.Equal("Scheduled", session.GetProperty("status").GetString());
 
-        // And only now, once it has actually happened, does the choice apply.
+        // Nor once it has happened: an observation sits outside the package's sessions.
         await WaitUntilStartedAsync(start);
         var attend = await admin.PostAsJsonAsync(
             $"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
 
         attend.EnsureSuccessStatusCode();
-        Assert.Equal(1, (await attend.Content.ReadFromJsonAsync<JsonElement>())
+        Assert.Equal(0, (await attend.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("consumedSessionCount").GetInt32());
-        Assert.Equal(3, await RemainingAsync(admin, packageId));
+        Assert.Equal(4, await RemainingAsync(admin, packageId));
     }
 
     /// <summary>

@@ -3998,15 +3998,12 @@ paths:
         are arranged in person and never appear on a Calendly booking page, so the
         coach records one directly; everything else is projected from Calendly and
         cannot be created here. The dates may be in the past or the future - an observation
-        already carried out, or one agreed for next week. deductSession is required
-        and is the Admin''s explicit choice about whether attending this observation
-        consumes one package session (BR-07): true consumes exactly one, false consumes
-        none, and duration has no bearing on it. Creating the observation deducts
-        nothing whichever is chosen - the session is created Scheduled and a booking
-        never deducts (BR-04). The choice is stored, returned as observationDeductsSession,
-        and applied when the session is marked attended. startUtc and endUtc must
-        both be UTC and in order, and may not span more than a day. athleteProfileId
-        is the profile id carried on every session, not the athlete''s user id.'
+        already carried out, or one agreed for next week. An observation never deducts
+        from a package, attended or marked a no-show: observations sit outside the
+        package''s sessions. deductSession is no longer needed and is ignored if sent;
+        observationDeductsSession is always false. startUtc and endUtc must both be
+        UTC and in order, and may not span more than a day. athleteProfileId is the
+        profile id carried on every session, not the athlete''s user id.'
       operationId: CreateObservation
       requestBody:
         content:
@@ -4562,27 +4559,23 @@ paths:
         any changes the Admin made, creates a Session with deliveryType Observation,
         and links the two - so an accepted request without its session cannot exist.
         The response carries both as they now stand, so the app can replace its copy
-        of the request and add the session without re-reading either. deductSession
-        is REQUIRED and is the Admin''s explicit BR-07 choice about whether attending
-        this observation will consume one package session. The athlete never had that
-        choice to make, which is why it is not on the request and must be answered
-        here. NOTHING IS DEDUCTED NOW: the session is created Scheduled, a booking
-        never deducts (BR-04), and the choice is stored and applied at Mark as Attended.
-        NO ACTIVE PACKAGE IS REQUIRED to accept - as with POST /sessions/observations,
-        the balance is only checked when attendance is recorded. requestedStartUtc,
-        location, details and requestedDurationMinutes are OVERRIDES: send one to
-        change what the athlete asked for, omit it to accept as requested. Whatever
-        is accepted is written back onto the request too, so it records what was agreed
-        rather than what was originally proposed. Deliberately NO future-date rule:
-        a request that waited until its date passed may still be accepted, exactly
-        as POST /sessions/observations permits a past observation. REPEATING IT IS
-        409 OBSERVATION_REQUEST_NOT_PENDING, never a second session. Note this is
-        stricter than POST /purchases/{id}/mark-paid, which answers a repeat with
-        the package it already made: an accept that timed out must RE-READ the request
-        to find its sessionId rather than being retried. This endpoint does not touch
-        Calendly. Observations are arranged in person and never appear on a booking
-        page (A-03), so the session it creates is local only and has no meetingUrl
-        or rescheduleUrl.'
+        of the request and add the session without re-reading either. An observation
+        NEVER DEDUCTS from a package, attended or not; deductSession is no longer
+        needed and is ignored if an older app sends it. NO ACTIVE PACKAGE IS REQUIRED
+        to accept - as with POST /sessions/observations, the balance is only checked
+        when attendance is recorded. requestedStartUtc, location, details and requestedDurationMinutes
+        are OVERRIDES: send one to change what the athlete asked for, omit it to accept
+        as requested. Whatever is accepted is written back onto the request too, so
+        it records what was agreed rather than what was originally proposed. Deliberately
+        NO future-date rule: a request that waited until its date passed may still
+        be accepted, exactly as POST /sessions/observations permits a past observation.
+        REPEATING IT IS 409 OBSERVATION_REQUEST_NOT_PENDING, never a second session.
+        Note this is stricter than POST /purchases/{id}/mark-paid, which answers a
+        repeat with the package it already made: an accept that timed out must RE-READ
+        the request to find its sessionId rather than being retried. This endpoint
+        does not touch Calendly. Observations are arranged in person and never appear
+        on a booking page (A-03), so the session it creates is local only and has
+        no meetingUrl or rescheduleUrl.'
       operationId: AcceptObservationRequest
       parameters:
       - name: id
@@ -8428,13 +8421,9 @@ components:
           type:
           - 'null'
           - boolean
-          description: 'Whether marking this session Attended will consume a package
-            session - the Admin''s explicit choice, made when the observation was
-            recorded (BR-07). A boolean on every session whose deliveryType is Observation,
-            and null on Online and FaceToFace sessions, which follow BR-05 and have
-            no such choice to report. The schema cannot express that condition, so
-            it is stated here: a null on an Observation is a contract violation, not
-            a "no".'
+          description: Always false on an Observation, which never deducts from a
+            package, and null on Online and FaceToFace sessions, which deduct one
+            when attended (BR-05).
         athleteChangeDeadlineUtc:
           type: string
           format: date-time

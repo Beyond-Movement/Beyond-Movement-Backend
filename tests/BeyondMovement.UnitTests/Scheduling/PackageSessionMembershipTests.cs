@@ -77,45 +77,6 @@ public sealed class PackageSessionMembershipTests
     }
 
     [Fact]
-    public void A_deducting_observation_is_attached_like_any_other_deduction()
-    {
-        var session = Session.CreateObservation(Guid.NewGuid(), Guid.NewGuid(), Now,
-            Now.AddMinutes(90), "Regional final", deductsSession: true, Now);
-
-        Assert.Equal(1, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
-        Assert.True(session.Resolve(SessionStatus.Attended, 1, Admin, Now).IsSuccess);
-        session.AttachToPackage(Package, consumedPackagePosition: 2);
-
-        // An observation is one delivery type, not a separate kind of history. BR-07 decided
-        // whether it deducts; having deducted, it belongs to the package like anything else.
-        Assert.Equal(Package, session.PackageId);
-        Assert.Equal(DeliveryType.Observation, session.DeliveryType);
-        Assert.Equal(2, session.ConsumedPackagePosition);
-    }
-
-    [Theory]
-    [InlineData(SessionStatus.NoShow)]
-    [InlineData(SessionStatus.Attended)]
-    public void A_resolved_session_that_consumed_nothing_cannot_be_attached_to_a_package(
-        SessionStatus outcome)
-    {
-        // A non-deducting observation when Attended, and a no-show the coach chose not to charge
-        // when NoShow. Both happened, and both took nothing.
-        var session = Session.CreateObservation(Guid.NewGuid(), Guid.NewGuid(), Now,
-            Now.AddMinutes(30), "Club training", deductsSession: false, Now);
-
-        Assert.Equal(0, session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false));
-        Assert.True(session.Resolve(outcome, 0, Admin, Now).IsSuccess);
-
-        // The guard that keeps the list honest. Attaching it would put a session in the package's
-        // history that the package never paid for, and the count would stop matching usedSessions.
-        Assert.Throws<InvalidOperationException>(() => session.AttachToPackage(Package, 1));
-
-        Assert.Null(session.PackageId);
-        Assert.Null(session.ConsumedPackagePosition);
-    }
-
-    [Fact]
     public void A_position_is_one_based_so_no_deduction_can_be_recorded_as_the_zeroth()
     {
         var session = Booked(60);
