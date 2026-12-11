@@ -67,9 +67,6 @@ public sealed class GoogleSignInHandler(
         if (user.Status == UserStatus.Deleted)
             return Result<AuthResponse>.Failure(IdentityErrors.InvitationRequired);
 
-        if (user.Status == UserStatus.Paused)
-            return Result<AuthResponse>.Failure(IdentityErrors.AccountPaused);
-
         user.RecordSuccessfulLogin(now);
 
         var (rawRefresh, refreshHash) = tokens.CreateRefreshToken();

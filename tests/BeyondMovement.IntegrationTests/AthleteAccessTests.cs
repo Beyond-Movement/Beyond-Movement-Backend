@@ -63,34 +63,70 @@ public sealed class AthleteAccessTests(AthleteAccessApiFactory factory) : IClass
     // ------------------------------------------------------- pause/reactivate
 
     [Fact]
-    public async Task Pausing_blocks_the_athlete_and_kills_their_refresh_tokens()
+    public async Task A_paused_athlete_keeps_the_app_but_cannot_book_or_ask_for_an_observation()
     {
         var admin = await AdminClientAsync();
         var athlete = await SeedSignedInAthleteAsync("pause.target@nowhere.test", "Pause Target");
 
         var pause = await admin.PostAsync($"/api/v1/athletes/{athlete.UserId}/pause", null);
         pause.EnsureSuccessStatusCode();
+        Assert.Equal("Paused", (await pause.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
 
-        var body = await pause.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("Paused", body.GetProperty("status").GetString());
-
-        // The refresh token must be dead, or the athlete simply renews past the pause.
+        // Still signed in: the session renews and the app answers (BR-10, revised).
         var refresh = await factory.CreateClient()
             .PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = athlete.RefreshToken });
-        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
-
-        // ...and the still-unexpired access token stops working on the very next request.
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", athlete.AccessToken);
-        var me = await client.GetAsync("/api/v1/auth/me");
-        Assert.Equal(HttpStatusCode.Forbidden, me.StatusCode);
-        Assert.Equal("ACCOUNT_PAUSED",
-            (await me.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
-        // ...and signing in again is refused too.
+        // ...and signing in again works.
         var login = await factory.CreateClient().PostAsJsonAsync("/api/v1/auth/login",
             new { email = "pause.target@nowhere.test", password = AthleteApiFactory.AthletePassword });
-        Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        // Booking, moving a session and asking for an observation are closed, with their own code.
+        var book = new HttpRequestMessage(HttpMethod.Post, "/api/v1/scheduling/bookings")
+        {
+            Content = JsonContent.Create(new { eventTypeId = "x", startUtc = DateTime.UtcNow.AddDays(3), timeZone = "Africa/Cairo" })
+        };
+        book.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        await AssertBookingPausedAsync(await client.SendAsync(book));
+
+        var move = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sessions/{Guid.NewGuid()}/reschedule")
+        {
+            Content = JsonContent.Create(new { startUtc = DateTime.UtcNow.AddDays(3), timeZone = "Africa/Cairo" })
+        };
+        move.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        await AssertBookingPausedAsync(await client.SendAsync(move));
+
+        await AssertBookingPausedAsync(await client.PostAsJsonAsync("/api/v1/me/observation-requests", new
+        {
+            requestedStartUtc = DateTime.UtcNow.AddDays(10), location = "Club"
+        }));
+
+        // Reactivated, booking is open again (it gets past the pause to ordinary validation).
+        (await admin.PostAsync($"/api/v1/athletes/{athlete.UserId}/reactivate", null)).EnsureSuccessStatusCode();
+        var again = await client.PostAsJsonAsync("/api/v1/me/observation-requests", new
+        {
+            requestedStartUtc = DateTime.UtcNow.AddDays(10), location = "Club"
+        });
+        Assert.NotEqual("BOOKING_PAUSED", await ErrorCodeOrNullAsync(again));
+    }
+
+    private static async Task AssertBookingPausedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("BOOKING_PAUSED", await ErrorCodeOrNullAsync(response));
+    }
+
+    private static async Task<string?> ErrorCodeOrNullAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        using var doc = JsonDocument.Parse(text);
+        return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("errorCode", out var c)
+            ? c.GetString() : null;
     }
 
     [Fact]
@@ -112,10 +148,10 @@ public sealed class AthleteAccessTests(AthleteAccessApiFactory factory) : IClass
             new { email = "reactivate.target@nowhere.test", password = AthleteApiFactory.AthletePassword });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
-        // The old refresh token stays revoked — reactivation does not resurrect a session.
+        // A pause never signed the athlete out, so the session simply carries on.
         var refresh = await factory.CreateClient()
             .PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = athlete.RefreshToken });
-        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
     }
 
     [Fact]
