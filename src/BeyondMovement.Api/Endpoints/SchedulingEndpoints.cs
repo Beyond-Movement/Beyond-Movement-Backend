@@ -214,6 +214,16 @@ public static class SchedulingEndpoints
             .Produces<CalendarLinkResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
+        sessions.MapGet("/{id:guid}/meeting-link", MeetingLink)
+            .WithName("GetSessionMeetingLink")
+            .WithSummary("The session's video meeting link, fetched from Calendly if it is missing.")
+            .WithDescription(
+                "Returns { url }: the Zoom or Google Meet join link, or null when the session has none. " +
+                "Calendly creates a Zoom meeting a moment after the booking, so a session can be saved " +
+                "before its link exists; this asks Calendly for that one event and keeps the link.")
+            .Produces<MeetingLinkResponse>()
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
+
         sessions.MapPost("/{id:guid}/reschedule", RescheduleInApp)
             .WithName("RescheduleSession")
             .WithSummary("Move a session to a new time, in the app.")
@@ -449,6 +459,32 @@ public static class SchedulingEndpoints
             : Results.Ok(new CalendarLinkResponse(calendar.LinkPath(session.Id, clock.UtcNow)));
     }
 
+    private static async Task<IResult> MeetingLink(Guid id, AppDbContext db, ICalendlyClient calendly, IClock clock,
+        ClaimsPrincipal principal, HttpContext http, ILogger<SchedulingEndpointsLog> logger, CancellationToken ct)
+    {
+        var session = await OwnedSession(id, db, principal, ct, tracked: true);
+        if (session is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+        if (IsLink(session.MeetingUrl) || session.CalendlyEventUri is null || session.Status != SessionStatus.Scheduled)
+            return Results.Ok(new MeetingLinkResponse(IsLink(session.MeetingUrl) ? session.MeetingUrl : null));
+        try
+        {
+            var url = await calendly.GetMeetingUrlAsync(session.CalendlyEventUri, ct);
+            if (url is null) return Results.Ok(new MeetingLinkResponse(null));
+            session.RecordMeetingUrl(url, clock.UtcNow);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new MeetingLinkResponse(url));
+        }
+        catch (CalendlyApiException ex)
+        {
+            // No link is not an error for the page: it shows the platform without the button.
+            logger.LogWarning(ex, "Meeting link for session {SessionId} could not be read from Calendly", id);
+            return Results.Ok(new MeetingLinkResponse(null));
+        }
+    }
+
+    private static bool IsLink(string? value) =>
+        value is not null && value.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
     private static async Task<IResult> CalendarFile(Guid id, long exp, string? sig, AppDbContext db,
         SessionCalendar calendar, IClock clock, HttpContext http, CancellationToken ct)
     {
@@ -549,3 +585,8 @@ public static class SchedulingEndpoints
 }
 
 public sealed record CalendarLinkResponse(string Path);
+
+public sealed record MeetingLinkResponse(string? Url);
+
+/// <summary>Log category for the scheduling endpoints, which are static.</summary>
+public sealed class SchedulingEndpointsLog;

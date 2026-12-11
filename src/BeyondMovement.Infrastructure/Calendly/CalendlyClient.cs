@@ -89,6 +89,16 @@ public sealed class CalendlyClient(
         return ParseInvitee(scheduled.RootElement.GetProperty("resource"), invitee);
     }
 
+    public async Task<string?> GetMeetingUrlAsync(string eventUri, CancellationToken ct)
+    {
+        var uuid = eventUri.TrimEnd('/').Split('/').Last();
+        using var doc = await GetAsync($"/scheduled_events/{Uri.EscapeDataString(uuid)}", ct);
+        var resource = doc.RootElement.GetProperty("resource");
+        if (!resource.TryGetProperty("location", out var l) || l.ValueKind != JsonValueKind.Object) return null;
+        var url = String(l, "join_url") ?? String(l, "location");
+        return url is not null && url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? url : null;
+    }
+
     public async Task CancelEventAsync(string eventUri, string? reason, CancellationToken ct)
     {
         var uuid = eventUri.TrimEnd('/').Split('/').Last();
