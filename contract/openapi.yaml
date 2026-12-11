@@ -2746,6 +2746,38 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/sessions/{id}/meeting-link:
+    get:
+      tags:
+      - Sessions
+      summary: The session's video meeting link, fetched from Calendly if it is missing.
+      description: 'Returns { url }: the Zoom or Google Meet join link, or null when
+        the session has none. Calendly creates a Zoom meeting a moment after the booking,
+        so a session can be saved before its link exists; this asks Calendly for that
+        one event and keeps the link.'
+      operationId: GetSessionMeetingLink
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingLinkResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/sessions/{id}/reschedule:
     post:
       tags:
@@ -7301,6 +7333,15 @@ components:
           $ref: '#/components/schemas/PurchasedPackageResponse'
         alreadyPaid:
           type: boolean
+    MeetingLinkResponse:
+      required:
+      - url
+      type: object
+      properties:
+        url:
+          type:
+          - 'null'
+          - string
     NotificationCountResponse:
       required:
       - updated
