@@ -7,6 +7,17 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## A paused athlete keeps the app; only booking is closed
+
+**Behaviour change.** A paused athlete can now sign in (password or Google), refresh and use the
+app. Pausing no longer revokes their sessions. `POST /scheduling/bookings`,
+`POST /sessions/{id}/reschedule`, `POST /me/observation-requests` and
+`PUT /me/observation-requests/{id}` answer a paused athlete with **403 `BOOKING_PAUSED`**
+("Your account is paused, so booking is closed for now..."). `ACCOUNT_PAUSED` is no longer
+returned for a paused account.
+
+---
+
 ## A session's video meeting link, fetched when missing
 
 **Added.** `GET /sessions/{id}/meeting-link` returns `{ url }`: the Zoom or Google Meet join link,

@@ -8,9 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace BeyondMovement.Api.Middleware;
 
 /// <summary>
-/// BR-10. An access token stays valid for its full 15 minutes after an account is paused,
-/// so the token alone is not enough — the current status is checked on every authenticated
-/// request. Phase 9 puts a 60-second Redis cache in front of this lookup; one database
+/// BR-10, revised. A paused athlete still signs in and uses the app; what is closed to them is
+/// booking, moving a session and asking for an observation - endpoints marked with
+/// <see cref="ActiveAccountRequired"/>, refused with BOOKING_PAUSED. An access token stays valid
+/// for its full 15 minutes after an account is paused, so the current status is checked on every
+/// authenticated request rather than trusted from the token. Phase 9 puts a 60-second Redis cache in front of this lookup; one database
 /// round trip per request is acceptable until then.
 /// </summary>
 public sealed class PausedAccountMiddleware(RequestDelegate next, ILogger<PausedAccountMiddleware> logger)
@@ -45,7 +47,14 @@ public sealed class PausedAccountMiddleware(RequestDelegate next, ILogger<Paused
             return;
         }
 
-        if (status != UserStatus.Active)
+        if (status == UserStatus.Paused &&
+            context.GetEndpoint()?.Metadata.GetMetadata<ActiveAccountRequired>() is not null)
+        {
+            await Deny(context, ApiErrorCodes.BookingPaused, StatusCodes.Status403Forbidden);
+            return;
+        }
+
+        if (status is not (UserStatus.Active or UserStatus.Paused))
         {
             await Deny(context, ApiErrorCodes.AccountPaused, StatusCodes.Status403Forbidden);
             return;
@@ -65,12 +74,29 @@ public sealed class PausedAccountMiddleware(RequestDelegate next, ILogger<Paused
             Type = statusCode == StatusCodes.Status403Forbidden
                 ? "https://tools.ietf.org/html/rfc9110#section-15.5.4"
                 : "https://tools.ietf.org/html/rfc9110#section-15.5.2",
-            Title = errorCode == ApiErrorCodes.AccountPaused
-                ? "This account is paused."
-                : "The token is no longer valid.",
+            Title = errorCode switch
+            {
+                ApiErrorCodes.BookingPaused =>
+                    "Your account is paused, so booking is closed for now. Message your coach to reactivate it.",
+                ApiErrorCodes.AccountPaused => "This account is paused.",
+                _ => "The token is no longer valid."
+            },
             Status = statusCode,
             ErrorCode = errorCode,
             CorrelationId = context.TraceIdentifier
         });
     }
+}
+
+/// <summary>Endpoint metadata: a paused account may not use this endpoint.</summary>
+public sealed class ActiveAccountRequired
+{
+    public static readonly ActiveAccountRequired Instance = new();
+}
+
+public static class ActiveAccountRequiredExtensions
+{
+    /// <summary>Closes this endpoint to a paused athlete (BOOKING_PAUSED).</summary>
+    public static TBuilder RequireActiveAccount<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(ActiveAccountRequired.Instance);
 }

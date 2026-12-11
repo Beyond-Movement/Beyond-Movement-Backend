@@ -524,9 +524,9 @@ public sealed class WebTokenTransportTests : IClassFixture<WebTransportApiFactor
         AssertNoSetCookie(stale);
     }
 
-    /// <summary>The Admin pauses from their own browser; the athlete's cookie dies on the server.</summary>
+    /// <summary>The Admin pauses an athlete; the athlete's browser stays signed in (BR-10, revised).</summary>
     [Fact]
-    public async Task A_paused_athletes_cookie_cannot_restore_the_session()
+    public async Task A_paused_athletes_cookie_still_restores_the_session()
     {
         var cookie = await CookieLoginAsync(WebTransportApiFactory.PauseAthlete);
         var admin = await NativeLoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
@@ -535,9 +535,8 @@ public sealed class WebTokenTransportTests : IClassFixture<WebTransportApiFactor
             transport: null, origin: null, bearer: admin.AccessToken));
         Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
 
-        var stale = await SendAsync(Post("/api/v1/auth/refresh", body: null, cookie: cookie));
-        Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
-        AssertNoSetCookie(stale);
+        var restored = await SendAsync(Post("/api/v1/auth/refresh", body: null, cookie: cookie));
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
     }
 
     /// <summary>

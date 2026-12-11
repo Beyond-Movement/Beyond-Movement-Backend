@@ -94,7 +94,7 @@ public sealed class SessionConcurrencyTests(SessionRaceApiFactory factory) : ICl
     }
 
     [Fact]
-    public async Task Refresh_racing_a_pause_leaves_no_usable_refresh_token()
+    public async Task Refresh_racing_a_pause_keeps_the_athlete_signed_in()
     {
         var admin = Bearer((await LoginAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword)).AccessToken);
         var athleteId = factory.PauseAthleteId;
@@ -109,10 +109,9 @@ public sealed class SessionConcurrencyTests(SessionRaceApiFactory factory) : ICl
 
             Assert.Equal(HttpStatusCode.OK, pause.StatusCode);
 
-            // A refresh served after the pause meets a token the pause revoked: 401. (403
-            // ACCOUNT_PAUSED is for a token that is still live on a paused account.)
-            await AssertRefreshOutcomeAsync(refresh, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
-            await AssertNothingUsableAsync(SessionRaceApiFactory.PauseAthlete, refresh);
+            // A pause closes booking, not the session (BR-10, revised): the refresh succeeds
+            // whichever request the server served first.
+            Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
 
             Assert.Equal(HttpStatusCode.OK,
                 (await admin.PostAsync($"/api/v1/athletes/{athleteId}/reactivate", null)).StatusCode);

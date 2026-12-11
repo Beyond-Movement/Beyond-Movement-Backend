@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Middleware;
 using BeyondMovement.Api.Notifications;
 ﻿using System.Security.Claims;
 using BeyondMovement.Api.Scheduling;
@@ -39,6 +40,7 @@ public static class ObservationRequestEndpoints
             .RequireAuthorization("AthleteOnly");
 
         mine.MapPost(string.Empty, Create)
+            .RequireActiveAccount()
             .WithName("CreateObservationRequest")
             .WithSummary("Ask the coach to observe a competition or training session.")
             .WithDescription(
@@ -106,6 +108,7 @@ public static class ObservationRequestEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
         mine.MapPut("/{id:guid}", ReviseMine)
+            .RequireActiveAccount()
             .WithName("UpdateMyObservationRequest")
             .WithSummary("Change a request the coach has not answered yet.")
             .WithDescription(
