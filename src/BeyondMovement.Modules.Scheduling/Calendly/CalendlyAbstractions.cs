@@ -18,6 +18,12 @@ public interface ICalendlyClient
 {
     Task<CalendlyAccount> GetCurrentUserAsync(CancellationToken ct);
     Task<IReadOnlyList<CalendlyEventType>> GetEventTypesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The video meeting's join link for one scheduled event, or null when it has none (an
+    /// in-person session, or a Zoom meeting Calendly has not finished creating).
+    /// </summary>
+    Task<string?> GetMeetingUrlAsync(string eventUri, CancellationToken ct) => Task.FromResult<string?>(null);
     Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct);
     Task<IReadOnlyList<CalendlySlot>> GetAvailableTimesAsync(string eventTypeUri, DateTime fromUtc, DateTime toUtc, CancellationToken ct);
     Task<CalendlyInvitee> CreateInviteeAsync(CreateCalendlyInvitee request, CancellationToken ct);

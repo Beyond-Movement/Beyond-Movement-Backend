@@ -64,6 +64,12 @@ public sealed class FakeReschedulingCalendly : ICalendlyClient
             request.LocationKind == "zoom_conference" ? "zoom" : request.LocationKind));
     }
 
+    /// <summary>Join links Calendly has by now, by event: a Zoom meeting is created after the booking.</summary>
+    public ConcurrentDictionary<string, string> MeetingUrls { get; } = new();
+
+    public Task<string?> GetMeetingUrlAsync(string eventUri, CancellationToken ct) =>
+        Task.FromResult(MeetingUrls.TryGetValue(eventUri, out var url) ? url : null);
+
     public Task CancelEventAsync(string eventUri, string? reason, CancellationToken ct)
     {
         if (RefuseToCancel.Contains(eventUri))

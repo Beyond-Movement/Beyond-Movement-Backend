@@ -7,6 +7,15 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## A session's video meeting link, fetched when missing
+
+**Added.** `GET /sessions/{id}/meeting-link` returns `{ url }`: the Zoom or Google Meet join link,
+or `null` when the session has none. Calendly creates a Zoom meeting a moment after the booking,
+so a session can be saved before its link exists; this asks Calendly for that one event and keeps
+the link on the session (`meetingUrl`). Same ownership rules as `GET /sessions/{id}`.
+
+---
+
 ## The athlete is told about everything the coach arranges ahead
 
 **Behaviour, no shape change.** An observation the coach records with `POST /sessions/observations`

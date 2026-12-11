@@ -280,6 +280,16 @@ public sealed class Session
     /// the package's report can show it beside the sessions: "4 sessions and 3 observations".
     /// It has no position, because it used none of the package's sessions.
     /// </summary>
+    /// <summary>
+    /// The video meeting's link, read from Calendly after the booking: Calendly creates a Zoom
+    /// meeting a moment after the event, so the link is often not there when the session is.
+    /// </summary>
+    public void RecordMeetingUrl(string url, DateTime nowUtc)
+    {
+        MeetingUrl = url;
+        UpdatedAtUtc = nowUtc;
+    }
+
     public void RecordAgainstPackage(Guid packageId)
     {
         if (DeliveryType != DeliveryType.Observation || Status != SessionStatus.Attended || ConsumedSessionCount != 0)

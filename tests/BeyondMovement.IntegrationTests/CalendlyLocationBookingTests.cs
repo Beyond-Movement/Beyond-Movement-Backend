@@ -66,6 +66,28 @@ public sealed class CalendlyLocationBookingTests : IClassFixture<ReschedulingApi
         Assert.Equal(DeliveryType.FaceToFace, await DeliveryOfAsync(response));
     }
 
+    [Fact]
+    public async Task A_zoom_link_created_after_the_booking_is_fetched_and_kept()
+    {
+        var (admin, profileId) = await CoachAndAthleteAsync("zoomlink@locations.test");
+        var start = FreeSlot(DateTime.UtcNow.AddDays(7));
+        var booked = await BookForAsync(admin, profileId, start, "zoom_conference", null);
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        var id = (await booked.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("id").GetGuid();
+
+        // Saved before Calendly had made the Zoom meeting: no link yet.
+        var before = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{id}/meeting-link", Json);
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("url").ValueKind);
+
+        // Calendly now has it: asked once, then kept on the session.
+        factory.Calendly.MeetingUrls[factory.Calendly.CreatedEvents[start]] = "https://zoom.us/j/123";
+        var after = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{id}/meeting-link", Json);
+        Assert.Equal("https://zoom.us/j/123", after.GetProperty("url").GetString());
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal("https://zoom.us/j/123", (await db.Sessions.SingleAsync(x => x.Id == id)).MeetingUrl);
+    }
+
     private async Task<DeliveryType> DeliveryOfAsync(HttpResponseMessage response)
     {
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("id").GetGuid();
