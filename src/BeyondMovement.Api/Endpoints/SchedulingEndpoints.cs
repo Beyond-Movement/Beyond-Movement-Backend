@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Middleware;
 using BeyondMovement.Api.Scheduling;
 using System.Text;
 using System.Security.Claims;
@@ -76,6 +77,7 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         booking.MapPost("/bookings", Book)
+            .RequireActiveAccount()
             .RequireAuthorization("AthleteOnly")
             .WithName("BookSession")
             .WithSummary("Book one available slot for the calling athlete.")
@@ -225,6 +227,7 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
         sessions.MapPost("/{id:guid}/reschedule", RescheduleInApp)
+            .RequireActiveAccount()
             .WithName("RescheduleSession")
             .WithSummary("Move a session to a new time, in the app.")
             .WithDescription(

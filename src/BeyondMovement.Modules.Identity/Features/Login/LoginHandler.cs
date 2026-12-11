@@ -49,9 +49,8 @@ public sealed class LoginHandler(
             return Result<AuthResponse>.Failure(IdentityErrors.InvalidCredentials);
         }
 
-        // A paused account has valid credentials but no access (BR-10).
-        if (user.Status == UserStatus.Paused)
-            return Result<AuthResponse>.Failure(IdentityErrors.AccountPaused);
+        // A paused athlete still signs in: they keep their sessions, notes and chat, and only
+        // booking is closed to them until the coach reactivates them (BR-10, revised).
 
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
             user.SetPasswordHash(passwordHasher.HashPassword(user, request.Password), now);

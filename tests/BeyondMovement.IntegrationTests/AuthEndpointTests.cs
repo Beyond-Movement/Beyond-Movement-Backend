@@ -378,23 +378,15 @@ public sealed class AuthEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
     // -------------------------------------------------------------- paused
 
     [Fact]
-    public async Task A_paused_account_is_blocked_on_the_very_next_request()
+    public async Task A_paused_account_keeps_using_the_app()
     {
         var client = await SignedInClientAsync();
-
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
 
         await SetAdminStatusAsync(UserStatus.Paused);
         try
         {
-            // The access token is still cryptographically valid and unexpired. Only the
-            // per-request status check closes this window (BR-10).
-            var blocked = await client.GetAsync("/api/v1/auth/me");
-            Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
-
-            var body = await blocked.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("ACCOUNT_PAUSED", body.GetProperty("errorCode").GetString());
-            Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlationId").GetString()));
+            // Paused closes booking, not the app (BR-10, revised).
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
         }
         finally
         {
@@ -403,19 +395,14 @@ public sealed class AuthEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
     }
 
     [Fact]
-    public async Task A_paused_account_cannot_log_in()
+    public async Task A_paused_account_can_still_log_in()
     {
         await SetAdminStatusAsync(UserStatus.Paused);
         try
         {
-            var client = factory.CreateClient();
-
-            var response = await client.PostAsJsonAsync("/api/v1/auth/login",
+            var response = await factory.CreateClient().PostAsJsonAsync("/api/v1/auth/login",
                 new { email = ApiFactory.AdminEmail, password = ApiFactory.AdminPassword });
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-
-            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-            Assert.Equal("ACCOUNT_PAUSED", body.GetProperty("errorCode").GetString());
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
         finally
         {

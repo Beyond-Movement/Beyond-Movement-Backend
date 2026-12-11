@@ -103,9 +103,6 @@ public sealed class RefreshHandler(
         if (user is null || user.Status == UserStatus.Deleted)
             return Result<AuthResponse>.Failure(IdentityErrors.InvalidRefreshToken);
 
-        if (user.Status == UserStatus.Paused)
-            return Result<AuthResponse>.Failure(IdentityErrors.AccountPaused);
-
         var spent = await db.RefreshTokens
             .Where(t => t.Id == stored.Id && t.UsedAtUtc == null && t.RevokedAtUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAtUtc, now), ct);

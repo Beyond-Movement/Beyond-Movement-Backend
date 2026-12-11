@@ -55,6 +55,12 @@ public static class ApiErrorCodes
     public const string InvalidCredentials = "INVALID_CREDENTIALS";
     public const string AccountLocked = "ACCOUNT_LOCKED";
     public const string AccountPaused = "ACCOUNT_PAUSED";
+
+    /// <summary>
+    /// A paused athlete tried to book, move a session, or ask for an observation. They are
+    /// still signed in; only these are closed until the coach reactivates them.
+    /// </summary>
+    public const string BookingPaused = "BOOKING_PAUSED";
     public const string InvalidToken = "INVALID_TOKEN";
     public const string InvalidRefreshToken = "INVALID_REFRESH_TOKEN";
 
@@ -96,7 +102,7 @@ public static class ApiErrorCodes
 
     public static readonly string[] All =
     [
-        ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, InvalidToken,
+        ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
         InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
         InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
