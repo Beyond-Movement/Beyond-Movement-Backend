@@ -55,6 +55,9 @@ public sealed class SmtpEmailSender(
         mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
             message.HtmlBody, null, "text/html"));
 
+        foreach (var file in message.Attachments ?? [])
+            mail.Attachments.Add(new Attachment(new MemoryStream(file.Content), file.FileName, file.ContentType));
+
         try
         {
             await client.SendMailAsync(mail, ct);

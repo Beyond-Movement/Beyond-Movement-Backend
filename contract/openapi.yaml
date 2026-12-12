@@ -137,6 +137,72 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/reports/monthly/{month}.xlsx:
+    get:
+      tags:
+      - Reports
+      summary: The Excel file behind a monthly report link. Signed; no sign-in.
+      operationId: GetMonthlyReportWorkbook
+      parameters:
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: coach
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: exp
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: sig
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not Found
+  /api/v1/reports/monthly/{month}.html:
+    get:
+      tags:
+      - Reports
+      summary: The page behind a monthly report link. Signed; no sign-in.
+      operationId: GetMonthlyReportPage
+      parameters:
+      - name: month
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: coach
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: exp
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: sig
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not Found
   /api/v1/catalogue:
     get:
       tags:
@@ -1496,6 +1562,86 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '404':
           description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/reports/monthly/link:
+    get:
+      tags:
+      - Reports
+      summary: 'Links that open the monthly report: the Excel file, or a web page.'
+      description: 'Returns { path, pagePath, month }: API paths, valid for a day.
+        path is the report as an Excel workbook (.xlsx); pagePath is the same report
+        as a web page with a Save as PDF / Print button. Prefix either with the API''s
+        address and open it in the browser. month is YYYY-MM and defaults to the coach''s
+        current month, which is then the month SO FAR. A future month is 400 VALIDATION_FAILED.
+        The page needs no sign-in, which is why the link is signed and short-lived.'
+      operationId: GetMonthlyReportLink
+      parameters:
+      - name: month
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonthlyReportLinkResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/reports/monthly/email:
+    post:
+      tags:
+      - Reports
+      summary: Email the monthly report to the signed-in coach.
+      description: The same email the 1st-of-the-month job sends, on demand. month
+        as for /link. 204 once the email provider has accepted it.
+      operationId: EmailMonthlyReport
+      parameters:
+      - name: month
+        in: query
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
           content:
             application/problem+json:
               schema:
@@ -6345,6 +6491,7 @@ components:
           - QUOTE_NOT_FOUND
           - REFRESH_SUPERSEDED
           - REGISTRATION_TOKEN_INVALID
+          - REPORT_EMAIL_FAILED
           - SESSION_ALREADY_ATTENDED
           - SESSION_ALREADY_RESOLVED
           - SESSION_CANCELLED
@@ -7549,6 +7696,19 @@ components:
           type:
           - 'null'
           - string
+    MonthlyReportLinkResponse:
+      required:
+      - path
+      - pagePath
+      - month
+      type: object
+      properties:
+        path:
+          type: string
+        pagePath:
+          type: string
+        month:
+          type: string
     NotificationCountResponse:
       required:
       - updated
@@ -8992,6 +9152,7 @@ tags:
 - name: Authentication
 - name: Sports
 - name: Quotes
+- name: Reports
 - name: Pricing
 - name: Scheduling
 - name: Calendly webhooks

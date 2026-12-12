@@ -103,12 +103,15 @@ public static class ApiErrorCodes
     /// <summary>A quote that does not exist, or belongs to another coach.</summary>
     public const string QuoteNotFound = "QUOTE_NOT_FOUND";
 
+    /// <summary>The email provider would not take the monthly report.</summary>
+    public const string ReportEmailFailed = "REPORT_EMAIL_FAILED";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
         InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
         InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
-        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound
+        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed
     ];
 }

@@ -17,8 +17,10 @@ public sealed class ConsoleEmailSender(ILogger<ConsoleEmailSender> logger) : IEm
     public Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         logger.LogInformation(
-            "EMAIL (not sent - no provider configured)\n  To: {To}\n  Subject: {Subject}\n\n{Body}\n",
-            message.To, message.Subject, message.TextBody);
+            "EMAIL (not sent - no provider configured)\n  To: {To}\n  Subject: {Subject}\n  Attachments: {Attachments}\n\n{Body}\n",
+            message.To, message.Subject,
+            string.Join(", ", (message.Attachments ?? []).Select(x => $"{x.FileName} ({x.Content.Length} bytes)")),
+            message.TextBody);
 
         return Task.CompletedTask;
     }
