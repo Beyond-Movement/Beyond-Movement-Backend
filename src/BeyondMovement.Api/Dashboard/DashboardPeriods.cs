@@ -128,6 +128,13 @@ public static class DashboardPeriods
     /// overlapping the one before it.
     /// </para>
     /// </summary>
+    /// <summary>One calendar month in the coach's zone, as a half-open UTC window.</summary>
+    public static DashboardWindow Month(int year, int month, TimeZoneInfo zone)
+    {
+        var start = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        return new DashboardWindow(ToUtc(start, zone), ToUtc(start.AddMonths(1), zone));
+    }
+
     private static DateTime ToUtc(DateTime local, TimeZoneInfo zone)
     {
         var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
