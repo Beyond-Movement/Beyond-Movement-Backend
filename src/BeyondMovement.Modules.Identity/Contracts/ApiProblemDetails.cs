@@ -100,12 +100,15 @@ public static class ApiErrorCodes
     /// </summary>
     public const string TimeZoneInvalid = "TIME_ZONE_INVALID";
 
+    /// <summary>A quote that does not exist, or belongs to another coach.</summary>
+    public const string QuoteNotFound = "QUOTE_NOT_FOUND";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
         InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
         InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
-        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid
+        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound
     ];
 }

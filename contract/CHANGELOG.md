@@ -7,6 +7,16 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The coach's quotes
+
+**Added.** The coach writes motivational quotes and the athlete's Home shows one at random.
+Admin: `GET /quotes` (plain array, newest first), `POST /quotes`, `PUT /quotes/{id}`,
+`DELETE /quotes/{id}`, body `{ text, author? }` (text required, max 500; author max 100).
+Unknown or another coach's id is 404 `QUOTE_NOT_FOUND`. Athlete: `GET /me/quote` returns
+`{ text, author }` picked at random, or **204** when the coach has none.
+
+---
+
 ## A paused athlete keeps the app; only booking is closed
 
 **Behaviour change.** A paused athlete can now sign in (password or Google), refresh and use the
