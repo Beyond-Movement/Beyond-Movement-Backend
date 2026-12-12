@@ -349,6 +349,7 @@ builder.Services.AddValidatorsFromAssemblyContaining<LoginValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<SavePackageOptionValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<BookSessionValidator>();
 builder.Services.AddValidatorsFromAssemblyContaining<CreatePurchaseValidator>();
+builder.Services.AddValidatorsFromAssemblyContaining<SaveQuoteRequestValidator>();
 
 builder.Services.AddApiRateLimiting();
 
@@ -492,6 +493,7 @@ app.MapInvitationEndpoints();
 app.MapRegistrationEndpoints();
 app.MapAthleteProfileEndpoints();
 app.MapSportEndpoints();
+app.MapQuoteEndpoints();
 app.MapAthleteEndpoints();
 app.MapPackageOptionEndpoints();
 app.MapPricingEndpoints();

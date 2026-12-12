@@ -106,6 +106,37 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/me/quote:
+    get:
+      tags:
+      - Quotes
+      summary: One of the coach's quotes, picked at random.
+      description: For the athlete's Home. Each call may return a different quote.
+        204 with no body when the coach has not written any - show nothing then.
+      operationId: GetMyQuote
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthleteQuoteResponse'
+        '204':
+          description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/catalogue:
     get:
       tags:
@@ -1303,6 +1334,168 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '403':
           description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/quotes:
+    get:
+      tags:
+      - Quotes
+      summary: Every quote the coach has written, newest first.
+      description: A plain array, not paged - a coach keeps a handful of quotes. Newest
+        first, with the id breaking ties. An empty array when there are none.
+      operationId: ListQuotes
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QuoteResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Quotes
+      summary: Add a quote for the athletes' Home.
+      description: text is required, non-blank, trimmed, at most 500 characters. author
+        is optional, at most 100 characters; blank reads back as null.
+      operationId: CreateQuote
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveQuoteRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/quotes/{id}:
+    put:
+      tags:
+      - Quotes
+      summary: Rewrite a quote.
+      description: 'A full replacement: send text and author every time; an author
+        left out is cleared. Same validation as POST. Another coach''s quote, or an
+        unknown id, is 404 QUOTE_NOT_FOUND.'
+      operationId: UpdateQuote
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveQuoteRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Quotes
+      summary: Remove a quote for good.
+      description: 204 on success. An unknown id, or another coach's, is 404 QUOTE_NOT_FOUND.
+      operationId: DeleteQuote
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
           content:
             application/problem+json:
               schema:
@@ -6149,6 +6342,7 @@ components:
           - PASSWORD_NOT_SET
           - PROFILE_ALREADY_COMPLETED
           - PURCHASE_NOT_FOUND
+          - QUOTE_NOT_FOUND
           - REFRESH_SUPERSEDED
           - REGISTRATION_TOKEN_INVALID
           - SESSION_ALREADY_ATTENDED
@@ -6386,6 +6580,18 @@ components:
           - string
         profileCompleted:
           type: boolean
+    AthleteQuoteResponse:
+      required:
+      - text
+      - author
+      type: object
+      properties:
+        text:
+          type: string
+        author:
+          type:
+          - 'null'
+          - string
     AthleteSessionNoteResponse:
       required:
       - id
@@ -8103,6 +8309,30 @@ components:
           type: string
         auth:
           type: string
+    QuoteResponse:
+      required:
+      - id
+      - text
+      - author
+      - createdAtUtc
+      - updatedAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        author:
+          type:
+          - 'null'
+          - string
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
     RefreshRequest:
       required:
       - refreshToken
@@ -8272,6 +8502,20 @@ components:
           type: string
         keys:
           $ref: '#/components/schemas/PushSubscriptionKeys'
+    SaveQuoteRequest:
+      required:
+      - text
+      - author
+      type: object
+      properties:
+        text:
+          type:
+          - 'null'
+          - string
+        author:
+          type:
+          - 'null'
+          - string
     SaveSessionNoteRequest:
       required:
       - title
@@ -8747,6 +8991,7 @@ tags:
 - name: BeyondMovement.Api
 - name: Authentication
 - name: Sports
+- name: Quotes
 - name: Pricing
 - name: Scheduling
 - name: Calendly webhooks
