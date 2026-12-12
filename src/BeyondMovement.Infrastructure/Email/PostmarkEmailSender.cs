@@ -35,7 +35,13 @@ public sealed class PostmarkEmailSender(
             Subject = message.Subject,
             HtmlBody = message.HtmlBody,
             TextBody = message.TextBody,
-            MessageStream = _options.Postmark.MessageStream
+            MessageStream = _options.Postmark.MessageStream,
+            Attachments = message.Attachments?
+                .Select(x => new PostmarkAttachment
+                {
+                    Name = x.FileName, ContentType = x.ContentType, Content = Convert.ToBase64String(x.Content)
+                })
+                .ToList()
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, ApiEndpoint)
@@ -99,5 +105,16 @@ public sealed class PostmarkEmailSender(
         [JsonPropertyName("HtmlBody")] public required string HtmlBody { get; init; }
         [JsonPropertyName("TextBody")] public required string TextBody { get; init; }
         [JsonPropertyName("MessageStream")] public required string MessageStream { get; init; }
+
+        [JsonPropertyName("Attachments")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PostmarkAttachment>? Attachments { get; init; }
+    }
+
+    private sealed class PostmarkAttachment
+    {
+        [JsonPropertyName("Name")] public required string Name { get; init; }
+        [JsonPropertyName("Content")] public required string Content { get; init; }
+        [JsonPropertyName("ContentType")] public required string ContentType { get; init; }
     }
 }

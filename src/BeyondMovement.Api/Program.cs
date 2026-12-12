@@ -1,4 +1,5 @@
-﻿using BeyondMovement.Api.Attendance;
+﻿using BeyondMovement.Api.Reports;
+using BeyondMovement.Api.Attendance;
 using BeyondMovement.Api.Chat;
 using BeyondMovement.Api.Notifications;
 using BeyondMovement.Infrastructure.Push;
@@ -225,6 +226,9 @@ builder.Services.AddScoped<FinanceSummaryReader>();
 // Admin Home - Phase 9. Reads across Scheduling, Athletes and Identity, so it is a read model
 // in the composition root like AthleteDirectory and CatalogueReader.
 builder.Services.AddScoped<AdminDashboardReader>();
+builder.Services.AddScoped<MonthlyReportReader>();
+builder.Services.AddScoped<MonthlyReportJob>();
+builder.Services.AddSingleton<MonthlyReportLinks>();
 
 // Attendance - Phase 6. Writes to Scheduling and Packages at once, so it lives in the Api
 // project rather than in either module (CLAUDE.md section 4).
@@ -441,6 +445,12 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
         SessionReminderJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
         "*/15 * * * *");
+    // The coach's report for the month that just ended, emailed on the 1st.
+    recurringJobs.AddOrUpdate<MonthlyReportJob>(
+        MonthlyReportJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        MonthlyReportJob.Cron,
+        new RecurringJobOptions { TimeZone = DashboardPeriods.Resolve(MonthlyReportJob.ScheduleTimeZone) });
     recurringJobs.AddOrUpdate<ChatAttachmentCleanupJob>(
         ChatAttachmentCleanupJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
@@ -494,6 +504,7 @@ app.MapRegistrationEndpoints();
 app.MapAthleteProfileEndpoints();
 app.MapSportEndpoints();
 app.MapQuoteEndpoints();
+app.MapReportEndpoints();
 app.MapAthleteEndpoints();
 app.MapPackageOptionEndpoints();
 app.MapPricingEndpoints();

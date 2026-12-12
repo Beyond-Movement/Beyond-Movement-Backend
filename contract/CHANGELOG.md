@@ -7,6 +7,18 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The coach's monthly report
+
+**Added.** `GET /reports/monthly/link?month=YYYY-MM` (Admin) returns `{ path, pagePath, month }`:
+signed paths, valid for a day and needing no sign-in, to the report as an Excel workbook
+(`/reports/monthly/{month}.xlsx`) and as a printable web page (`/reports/monthly/{month}.html`).
+`month` defaults to the coach's current month (the month so far); a future or malformed month is
+400 `VALIDATION_FAILED`. `POST /reports/monthly/email?month=` emails the report (HTML body plus the
+.xlsx attached) to the signed-in coach; 503 `REPORT_EMAIL_FAILED` if the provider refuses. A job
+emails every coach last month's report at 08:00 Cairo time on the 1st.
+
+---
+
 ## The coach's quotes
 
 **Added.** The coach writes motivational quotes and the athlete's Home shows one at random.

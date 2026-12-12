@@ -5,7 +5,12 @@ namespace BeyondMovement.Modules.Identity.Services;
 /// screen readers, fall back to <paramref name="TextBody"/>, and a message with no plain-text
 /// part scores worse with spam filters.
 /// </summary>
-public sealed record EmailMessage(string To, string Subject, string HtmlBody, string TextBody);
+public sealed record EmailMessage(
+    string To, string Subject, string HtmlBody, string TextBody,
+    IReadOnlyList<EmailAttachment>? Attachments = null);
+
+/// <summary>A file sent with an email, such as the monthly report's spreadsheet.</summary>
+public sealed record EmailAttachment(string FileName, string ContentType, byte[] Content);
 
 /// <summary>
 /// Outbound email. Implemented in Infrastructure — a real provider in deployment, a console
