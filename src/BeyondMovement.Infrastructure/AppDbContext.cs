@@ -31,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AthleteProfile> AthleteProfiles => Set<AthleteProfile>();
     public DbSet<Sport> Sports => Set<Sport>();
     public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
 
     // Packages module
     public DbSet<PackageOption> PackageOptions => Set<PackageOption>();

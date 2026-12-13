@@ -103,6 +103,9 @@ public static class ApiErrorCodes
     /// <summary>A quote that does not exist, or belongs to another coach.</summary>
     public const string QuoteNotFound = "QUOTE_NOT_FOUND";
 
+    /// <summary>An announcement that does not exist, or belongs to another coach.</summary>
+    public const string AnnouncementNotFound = "ANNOUNCEMENT_NOT_FOUND";
+
     /// <summary>The email provider would not take the monthly report.</summary>
     public const string ReportEmailFailed = "REPORT_EMAIL_FAILED";
 
@@ -112,6 +115,7 @@ public static class ApiErrorCodes
         InvalidRefreshToken, RefreshSuperseded, TokenTransportUnsupported, OriginNotAllowed, InvalidResetToken, InvalidGoogleToken, InvitationRequired, PasswordNotSet,
         InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
-        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed
+        ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed,
+        AnnouncementNotFound
     ];
 }

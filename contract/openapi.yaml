@@ -110,9 +110,12 @@ paths:
     get:
       tags:
       - Quotes
-      summary: One of the coach's quotes, picked at random.
-      description: For the athlete's Home. Each call may return a different quote.
-        204 with no body when the coach has not written any - show nothing then.
+      summary: Today's "Beyond Movement today" text.
+      description: 'For the athlete''s Home. The same text for every athlete of the
+        coach all day, changing at the coach''s midnight: a quote the coach dated
+        today, else one of her undated quotes in turn, else a built-in one. Always
+        200; earlier versions answered 204 when the coach had no quotes, and still
+        may be met by old apps.'
       operationId: GetMyQuote
       responses:
         '200':
@@ -121,8 +124,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AthleteQuoteResponse'
-        '204':
-          description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/announcements:
+    get:
+      tags:
+      - Announcements
+      summary: The coach's live announcements, newest first.
+      description: For the top of the athlete's Home. Only those not yet expired;
+        an empty array when there are none.
+      operationId: GetMyAnnouncements
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AthleteAnnouncementResponse'
         '401':
           description: Unauthorized
           content:
@@ -1410,7 +1442,7 @@ paths:
     get:
       tags:
       - Quotes
-      summary: Every quote the coach has written, newest first.
+      summary: Every quote the coach has written, newest first, dated ones included.
       description: A plain array, not paged - a coach keeps a handful of quotes. Newest
         first, with the id breaking ties. An empty array when there are none.
       operationId: ListQuotes
@@ -1442,7 +1474,9 @@ paths:
       - Quotes
       summary: Add a quote for the athletes' Home.
       description: text is required, non-blank, trimmed, at most 500 characters. author
-        is optional, at most 100 characters; blank reads back as null.
+        is optional, at most 100 characters; blank reads back as null. showOn (yyyy-MM-dd,
+        the coach's calendar) makes it that day's text and keeps it out of the rotation;
+        left out, the quote joins the rotation.
       operationId: CreateQuote
       requestBody:
         content:
@@ -1482,9 +1516,9 @@ paths:
       tags:
       - Quotes
       summary: Rewrite a quote.
-      description: 'A full replacement: send text and author every time; an author
-        left out is cleared. Same validation as POST. Another coach''s quote, or an
-        unknown id, is 404 QUOTE_NOT_FOUND.'
+      description: 'A full replacement: send text, author and showOn every time; an
+        author or showOn left out is cleared. Same validation as POST. Another coach''s
+        quote, or an unknown id, is 404 QUOTE_NOT_FOUND.'
       operationId: UpdateQuote
       parameters:
       - name: id
@@ -1548,6 +1582,245 @@ paths:
       responses:
         '204':
           description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/quotes/today:
+    get:
+      tags:
+      - Quotes
+      summary: The text every athlete's "Beyond Movement today" card shows today.
+      description: 'Exactly what GET /me/quote returns to each of the coach''s athletes
+        today, plus where it came from: Scheduled (a quote dated today), Rotation
+        (an undated quote, one a day in turn) or BuiltIn (the coach has no undated
+        quotes). quoteId is set for the first two, so the coach can edit it; null
+        for BuiltIn. date is today in the coach''s calendar.'
+      operationId: GetTodaysQuote
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayQuoteResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/announcements:
+    get:
+      tags:
+      - Announcements
+      summary: 'The coach''s announcements: live ones first, then the most recent
+        past ones.'
+      description: Live (not yet expired) announcements newest first, then up to 30
+        expired ones, most recently expired first. isLive tells them apart.
+      operationId: ListAnnouncements
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnnouncementResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Announcements
+      summary: Announce something to every athlete.
+      description: 'text is required, non-blank, trimmed, at most 500 characters.
+        expiresAtUtc is when it leaves the athletes'' Home: in the future and at most
+        30 days away; left out, 24 hours from now. Every active athlete also gets
+        a notification.'
+      operationId: CreateAnnouncement
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveAnnouncementRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/announcements/{id}:
+    put:
+      tags:
+      - Announcements
+      summary: Reword an announcement, or change when it comes down.
+      description: A full replacement, validated as POST; expiresAtUtc left out is
+        24 hours from now. Athletes are not notified again. Another coach's, or an
+        unknown id, is 404 ANNOUNCEMENT_NOT_FOUND.
+      operationId: UpdateAnnouncement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveAnnouncementRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Announcements
+      summary: Remove an announcement for good.
+      description: 204 on success. An unknown id, or another coach's, is 404 ANNOUNCEMENT_NOT_FOUND.
+      operationId: DeleteAnnouncement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No Content
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/announcements/{id}/end:
+    post:
+      tags:
+      - Announcements
+      summary: Take an announcement down now.
+      description: It leaves the athletes' Home at once and stays in the coach's list
+        as expired. Ending one already over changes nothing and is still 200.
+      operationId: EndAnnouncement
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementResponse'
         '401':
           description: Unauthorized
           content:
@@ -2925,11 +3198,11 @@ paths:
       tags:
       - Sessions
       summary: The caller's next scheduled sessions, for the home screen.
-      description: The same page shape as /sessions, and exactly equivalent to it
-        with fromUtc set to now and status set to Scheduled, so a cancelled session
-        never appears here. limit is clamped to 1-100 and 0 means 10. nextCursor is
-        filled in on the same terms as /sessions; to walk the whole list, continue
-        with /sessions rather than paging this endpoint.
+      description: 'The same page shape as /sessions: Scheduled sessions that have
+        not ended yet, so one already under way stays listed until its end time and
+        a cancelled session never appears here. limit is clamped to 1-100 and 0 means
+        10. nextCursor is filled in on the same terms as /sessions; to walk the whole
+        list, continue with /sessions rather than paging this endpoint.'
       operationId: GetUpcomingSessions
       parameters:
       - name: limit
@@ -5814,7 +6087,8 @@ paths:
         /admin/schedule/{id} or /athlete/sessions/{id}) — navigate to it as it is.
         type is one of: SessionBooked, SessionRescheduled, SessionCancelled, SessionReminder,
         ChatMessage, OneSessionRemaining, PackageDepleted, PurchaseRequested, PaymentConfirmed,
-        PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined.'
+        PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined,
+        Announcement, WeeklyBookingReminder.'
       operationId: ListNotifications
       parameters:
       - name: before
@@ -6412,6 +6686,32 @@ components:
           type:
           - 'null'
           - string
+    AnnouncementResponse:
+      required:
+      - id
+      - text
+      - createdAtUtc
+      - updatedAtUtc
+      - expiresAtUtc
+      - isLive
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+        expiresAtUtc:
+          type: string
+          format: date-time
+        isLive:
+          type: boolean
     ApiProblemDetails:
       required:
       - errorCode
@@ -6439,6 +6739,7 @@ components:
           - ACCOUNT_PAUSED
           - ACTIVE_PACKAGE_EXISTS
           - ACTIVE_PACKAGE_NOT_FOUND
+          - ANNOUNCEMENT_NOT_FOUND
           - ATHLETE_NOT_FOUND
           - ATTACHMENT_LIMIT_REACHED
           - ATTACHMENT_NOT_FOUND
@@ -6521,6 +6822,25 @@ components:
             type: array
             items:
               type: string
+    AthleteAnnouncementResponse:
+      required:
+      - id
+      - text
+      - createdAtUtc
+      - expiresAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        createdAtUtc:
+          type: string
+          format: date-time
+        expiresAtUtc:
+          type: string
+          format: date-time
     AthleteDetail:
       required:
       - id
@@ -7368,6 +7688,12 @@ components:
           format: int64
         currency:
           type: string
+    DailyQuoteSource:
+      enum:
+      - Scheduled
+      - Rotation
+      - BuiltIn
+      type: string
     DashboardPeriod:
       enum:
       - Weekly
@@ -7799,6 +8125,8 @@ components:
       - ObservationRequested
       - ObservationAccepted
       - ObservationDeclined
+      - Announcement
+      - WeeklyBookingReminder
       type: string
     ObservationKind:
       enum:
@@ -8474,6 +8802,7 @@ components:
       - id
       - text
       - author
+      - showOn
       - createdAtUtc
       - updatedAtUtc
       type: object
@@ -8487,6 +8816,11 @@ components:
           type:
           - 'null'
           - string
+        showOn:
+          type:
+          - 'null'
+          - string
+          format: date
         createdAtUtc:
           type: string
           format: date-time
@@ -8582,6 +8916,20 @@ components:
           type: string
         newPassword:
           type: string
+    SaveAnnouncementRequest:
+      required:
+      - text
+      type: object
+      properties:
+        text:
+          type:
+          - 'null'
+          - string
+        expiresAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
     SaveExpenseRequest:
       required:
       - title
@@ -8676,6 +9024,11 @@ components:
           type:
           - 'null'
           - string
+        showOn:
+          type:
+          - 'null'
+          - string
+          format: date
     SaveSessionNoteRequest:
       required:
       - title
@@ -9015,6 +9368,31 @@ components:
       properties:
         timeZone:
           type: string
+    TodayQuoteResponse:
+      required:
+      - quoteId
+      - text
+      - author
+      - date
+      - source
+      type: object
+      properties:
+        quoteId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        text:
+          type: string
+        author:
+          type:
+          - 'null'
+          - string
+        date:
+          type: string
+          format: date
+        source:
+          $ref: '#/components/schemas/DailyQuoteSource'
     TodaySessionCard:
       required:
       - sessionId
@@ -9152,6 +9530,7 @@ tags:
 - name: Authentication
 - name: Sports
 - name: Quotes
+- name: Announcements
 - name: Reports
 - name: Pricing
 - name: Scheduling

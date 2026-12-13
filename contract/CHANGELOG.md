@@ -7,6 +7,33 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Announcements, "Beyond Movement today" for everyone, the weekly booking reminder
+
+**Added.** Announcements. Admin: `GET /announcements` (live first, newest first, then up to 30
+expired ones), `POST /announcements` with `{ text, expiresAtUtc? }` (text required, max 500;
+`expiresAtUtc` in the future, at most 30 days away, default 24 hours from now), `PUT
+/announcements/{id}` (same body), `POST /announcements/{id}/end` (takes it down now) and `DELETE
+/announcements/{id}`. Responses are `{ id, text, createdAtUtc, updatedAtUtc, expiresAtUtc, isLive
+}`; unknown or another coach's id is 404 `ANNOUNCEMENT_NOT_FOUND`. Posting one notifies every
+active athlete (notification type `Announcement`). Athlete: `GET /me/announcements` returns the
+live ones, `[{ id, text, createdAtUtc, expiresAtUtc }]`, newest first.
+
+**Added.** Quotes take an optional `showOn` (`yyyy-MM-dd`, the coach's calendar): that day's text,
+kept out of the rotation. `QuoteResponse` carries `showOn`. `GET /quotes/today` (Admin) returns `{
+quoteId, text, author, date, source }`, `source` being `Scheduled`, `Rotation` or `BuiltIn`.
+
+**Changed.** `GET /me/quote` is no longer random: every athlete of a coach gets the same text all
+day (a quote dated today, else her undated quotes one a day in turn, else a built-in quote, the
+list the app used to hold). It now always answers 200; the 204 is gone.
+
+**Changed.** `GET /sessions/upcoming` keeps a session until it **ends**, not until it starts.
+
+**Added.** Notification type `WeeklyBookingReminder`: Sundays 10:00 Cairo time, to active athletes
+with nothing booked for the next 7 days who have not turned session reminders off. Links to
+`/athlete/book`.
+
+---
+
 ## The coach's monthly report
 
 **Added.** `GET /reports/monthly/link?month=YYYY-MM` (Admin) returns `{ path, pagePath, month }`:

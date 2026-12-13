@@ -10,7 +10,7 @@ public sealed class QuoteApiFactory : PurchaseApiFactory;
 
 /// <summary>
 /// The coach's quotes — <c>/api/v1/quotes</c> for the Admin, <c>/api/v1/me/quote</c> for the
-/// athlete's Home.
+/// athlete's Home ("Beyond Movement today").
 /// </summary>
 public sealed class QuoteTests(QuoteApiFactory factory) : IClassFixture<QuoteApiFactory>
 {
@@ -37,28 +37,40 @@ public sealed class QuoteTests(QuoteApiFactory factory) : IClassFixture<QuoteApi
         return await SignInAsync(email, AthleteApiFactory.AthletePassword);
     }
 
-    private static async Task<JsonElement> CreateAsync(HttpClient admin, string text, string? author)
+    private static async Task<JsonElement> CreateAsync(HttpClient admin, string text, string? author, string? showOn = null)
     {
-        var response = await admin.PostAsJsonAsync("/api/v1/quotes", new { text, author });
+        var response = await admin.PostAsJsonAsync("/api/v1/quotes", new { text, author, showOn });
         if (response.StatusCode != HttpStatusCode.Created)
             Assert.Fail($"create {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
+    private static async Task<string> AthleteSeesAsync(HttpClient athlete)
+    {
+        var quote = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/quote");
+        Assert.Equal(["text", "author"], quote.EnumerateObject().Select(p => p.Name).ToArray());
+        return quote.GetProperty("text").GetString()!;
+    }
+
     [Fact]
-    public async Task The_coach_writes_quotes_and_the_athlete_sees_one_of_them()
+    public async Task Every_athlete_sees_the_same_text_today_and_the_coach_sees_it_too()
     {
         var admin = await AdminAsync();
         var athlete = await AthleteAsync();
+        var another = await AthleteAsync();
 
-        // Nothing written yet: the Home shows nothing.
-        var none = await athlete.GetAsync("/api/v1/me/quote");
-        Assert.Equal(HttpStatusCode.NoContent, none.StatusCode);
+        // Nothing written yet: a built-in quote, the same for everyone.
+        var builtIn = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes/today");
+        Assert.Equal("BuiltIn", builtIn.GetProperty("source").GetString());
+        Assert.Equal(JsonValueKind.Null, builtIn.GetProperty("quoteId").ValueKind);
+        Assert.Equal(builtIn.GetProperty("text").GetString(), await AthleteSeesAsync(athlete));
+        Assert.Equal(builtIn.GetProperty("text").GetString(), await AthleteSeesAsync(another));
+        var today = builtIn.GetProperty("date").GetString()!;
 
         var first = await CreateAsync(admin, "  Discipline beats motivation.  ", "  ");
         Assert.Equal("Discipline beats motivation.", first.GetProperty("text").GetString());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("author").ValueKind);
-
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("showOn").ValueKind);
         await CreateAsync(admin, "Hard work beats talent.", "Tim Notke");
 
         var list = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes");
@@ -66,16 +78,38 @@ public sealed class QuoteTests(QuoteApiFactory factory) : IClassFixture<QuoteApi
             ["Hard work beats talent.", "Discipline beats motivation."],
             list.EnumerateArray().Select(x => x.GetProperty("text").GetString()!).ToArray());
 
-        var texts = new HashSet<string?>();
-        for (var i = 0; i < 30; i++)
-        {
-            var quote = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/quote");
-            Assert.Equal(["text", "author"], quote.EnumerateObject().Select(p => p.Name).ToArray());
-            texts.Add(quote.GetProperty("text").GetString());
-        }
+        // One of hers now, and the same one on every read, for every athlete.
+        var rotation = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes/today");
+        Assert.Equal("Rotation", rotation.GetProperty("source").GetString());
+        var shown = rotation.GetProperty("text").GetString()!;
+        Assert.Contains(shown, new[] { "Discipline beats motivation.", "Hard work beats talent." });
+        for (var i = 0; i < 5; i++) Assert.Equal(shown, await AthleteSeesAsync(athlete));
+        Assert.Equal(shown, await AthleteSeesAsync(another));
 
-        // Random, so both turn up over thirty reads (a 1 in 2^29 chance of a false failure).
-        Assert.Equal(2, texts.Count);
+        // A riddle for tomorrow changes nothing today; one for today replaces the rotation.
+        var tomorrow = DateOnly.Parse(today).AddDays(1).ToString("yyyy-MM-dd");
+        var later = await CreateAsync(admin, "What has keys but no locks?", null, tomorrow);
+        Assert.Equal(tomorrow, later.GetProperty("showOn").GetString());
+        Assert.Equal(shown, await AthleteSeesAsync(athlete));
+
+        var riddle = await CreateAsync(admin, "What gets wetter the more it dries?", null, today);
+        var scheduled = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes/today");
+        Assert.Equal("Scheduled", scheduled.GetProperty("source").GetString());
+        Assert.Equal(riddle.GetProperty("id").GetGuid(), scheduled.GetProperty("quoteId").GetGuid());
+        Assert.Equal("What gets wetter the more it dries?", await AthleteSeesAsync(athlete));
+        Assert.Equal("What gets wetter the more it dries?", await AthleteSeesAsync(another));
+
+        // Editing today's text is what athletes see next.
+        var edit = await admin.PutAsJsonAsync($"/api/v1/quotes/{riddle.GetProperty("id").GetGuid()}",
+            new { text = "A towel. Tomorrow: a new one.", showOn = today });
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        Assert.Equal("A towel. Tomorrow: a new one.", await AthleteSeesAsync(athlete));
+
+        foreach (var item in new[] { first, later, riddle })
+            await admin.DeleteAsync($"/api/v1/quotes/{item.GetProperty("id").GetGuid()}");
+        var remaining = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes");
+        foreach (var item in remaining.EnumerateArray())
+            await admin.DeleteAsync($"/api/v1/quotes/{item.GetProperty("id").GetGuid()}");
     }
 
     [Fact]
@@ -122,5 +156,6 @@ public sealed class QuoteTests(QuoteApiFactory factory) : IClassFixture<QuoteApi
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await athlete.PostAsJsonAsync("/api/v1/quotes", new { text = "Mine" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await athlete.GetAsync("/api/v1/quotes/today")).StatusCode);
     }
 }

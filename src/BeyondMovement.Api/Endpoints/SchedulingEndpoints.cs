@@ -166,8 +166,9 @@ public static class SchedulingEndpoints
             .WithName("GetUpcomingSessions")
             .WithSummary("The caller's next scheduled sessions, for the home screen.")
             .WithDescription(
-                "The same page shape as /sessions, and exactly equivalent to it with fromUtc set to " +
-                "now and status set to Scheduled, so a cancelled session never appears here. limit " +
+                "The same page shape as /sessions: Scheduled sessions that have not ended yet, so " +
+                "one already under way stays listed until its end time and a cancelled session " +
+                "never appears here. limit " +
                 "is clamped to 1-100 and 0 means 10. nextCursor is filled in on the same terms as " +
                 "/sessions; to walk the whole list, continue with /sessions rather than paging this " +
                 "endpoint.")
@@ -378,8 +379,14 @@ public static class SchedulingEndpoints
         }
     }
 
-    private static async Task<IResult> List(DateTime? fromUtc, DateTime? toUtc, Guid? athleteProfileId,
-        SessionStatus? status, int limit, string? cursor, AppDbContext db, ClaimsPrincipal principal, CancellationToken ct)
+    private static Task<IResult> List(DateTime? fromUtc, DateTime? toUtc, Guid? athleteProfileId,
+        SessionStatus? status, int limit, string? cursor, AppDbContext db, ClaimsPrincipal principal, CancellationToken ct) =>
+        Page(fromUtc, toUtc, athleteProfileId, status, limit, cursor, endsAfterUtc: null, db, principal, ct);
+
+    /// <param name="endsAfterUtc">Keeps only sessions still running or yet to start at this moment.</param>
+    private static async Task<IResult> Page(DateTime? fromUtc, DateTime? toUtc, Guid? athleteProfileId,
+        SessionStatus? status, int limit, string? cursor, DateTime? endsAfterUtc, AppDbContext db,
+        ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out var userId, out var coachId)) return Results.Unauthorized();
         var take = Math.Clamp(limit == 0 ? 30 : limit, 1, 100);
@@ -393,6 +400,7 @@ public static class SchedulingEndpoints
         else if (athleteProfileId is not null) query = query.Where(x => x.AthleteProfileId == athleteProfileId);
         if (fromUtc is not null) query = query.Where(x => x.ScheduledStartUtc >= fromUtc);
         if (toUtc is not null) query = query.Where(x => x.ScheduledStartUtc < toUtc);
+        if (endsAfterUtc is not null) query = query.Where(x => x.ScheduledEndUtc > endsAfterUtc);
         if (status is not null) query = query.Where(x => x.Status == status);
         if (DateTime.TryParse(cursor, out var before)) query = query.Where(x => x.ScheduledStartUtc > before.ToUniversalTime());
         var rows = await (from session in query.OrderBy(x => x.ScheduledStartUtc).Take(take + 1)
@@ -407,7 +415,8 @@ public static class SchedulingEndpoints
     }
 
     private static Task<IResult> Upcoming(int limit, AppDbContext db, IClock clock, ClaimsPrincipal principal, CancellationToken ct) =>
-        List(clock.UtcNow, null, null, SessionStatus.Scheduled, limit == 0 ? 10 : limit, null, db, principal, ct);
+        // Until it ends, not until it starts: a 22:00 session stays on Home until 23:00.
+        Page(null, null, null, SessionStatus.Scheduled, limit == 0 ? 10 : limit, null, clock.UtcNow, db, principal, ct);
 
     private static async Task<IResult> Detail(Guid id, AppDbContext db, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
