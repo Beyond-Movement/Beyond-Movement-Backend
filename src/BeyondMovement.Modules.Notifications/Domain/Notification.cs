@@ -18,7 +18,9 @@ public enum NotificationType
     PaymentReminder,
     ObservationRequested,
     ObservationAccepted,
-    ObservationDeclined
+    ObservationDeclined,
+    Announcement,
+    WeeklyBookingReminder
 }
 
 /// <summary>

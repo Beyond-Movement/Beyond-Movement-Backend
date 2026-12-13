@@ -1,4 +1,5 @@
-﻿using BeyondMovement.Api.Reports;
+﻿using BeyondMovement.Api.Quotes;
+using BeyondMovement.Api.Reports;
 using BeyondMovement.Api.Attendance;
 using BeyondMovement.Api.Chat;
 using BeyondMovement.Api.Notifications;
@@ -227,6 +228,7 @@ builder.Services.AddScoped<FinanceSummaryReader>();
 // in the composition root like AthleteDirectory and CatalogueReader.
 builder.Services.AddScoped<AdminDashboardReader>();
 builder.Services.AddScoped<MonthlyReportReader>();
+builder.Services.AddScoped<DailyQuotes>();
 builder.Services.AddScoped<MonthlyReportJob>();
 builder.Services.AddSingleton<MonthlyReportLinks>();
 
@@ -333,6 +335,8 @@ builder.Services.AddScoped<NotificationPublisher>();
 builder.Services.AddScoped<NotificationDeliveryJob>();
 builder.Services.AddScoped<SchedulingChangeNotificationJob>();
 builder.Services.AddScoped<SessionReminderJob>();
+builder.Services.AddScoped<AthleteBroadcasts>();
+builder.Services.AddScoped<WeeklyBookingReminderJob>();
 // Resolved per scope, not chosen here: configuration read during registration is invisible to the
 // test host (CLAUDE.md 7.4). With Hangfire running, delivery is a retried background job; without
 // it, delivery happens inline, once.
@@ -445,6 +449,12 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
         SessionReminderJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
         "*/15 * * * *");
+    // Sunday morning: athletes with nothing booked this week are reminded to book.
+    recurringJobs.AddOrUpdate<WeeklyBookingReminderJob>(
+        WeeklyBookingReminderJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        WeeklyBookingReminderJob.Cron,
+        new RecurringJobOptions { TimeZone = DashboardPeriods.Resolve(WeeklyBookingReminderJob.ScheduleTimeZone) });
     // The coach's report for the month that just ended, emailed on the 1st.
     recurringJobs.AddOrUpdate<MonthlyReportJob>(
         MonthlyReportJob.RecurringJobId,
@@ -504,6 +514,7 @@ app.MapRegistrationEndpoints();
 app.MapAthleteProfileEndpoints();
 app.MapSportEndpoints();
 app.MapQuoteEndpoints();
+app.MapAnnouncementEndpoints();
 app.MapReportEndpoints();
 app.MapAthleteEndpoints();
 app.MapPackageOptionEndpoints();
