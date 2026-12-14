@@ -17,7 +17,7 @@ namespace BeyondMovement.IntegrationTests;
 /// the expected totals can be written down rather than computed.
 /// <para>
 /// Without a fixed clock these tests would assert different windows depending on the day they
-/// ran, and "this week" would be empty every Monday morning. The same arrangement
+/// ran, and "this week" would be empty every Sunday morning. The same arrangement
 /// <see cref="DashboardApiFactory"/> uses, and for the same reason.
 /// </para>
 /// <para>
@@ -112,8 +112,8 @@ public sealed class FinanceSummaryApiFactory : ApiFactory
         // Each pair straddles one boundary, so a window that is off by a day fails a test.
 
         AddExpense(db, coach.Id, "This week", 500_000, new DateOnly(2026, 3, 12));
-        AddExpense(db, coach.Id, "Week starts", 30_000, new DateOnly(2026, 3, 9));    // Monday, inclusive
-        AddExpense(db, coach.Id, "Day before the week", 20_000, new DateOnly(2026, 3, 8));
+        AddExpense(db, coach.Id, "Week starts", 30_000, new DateOnly(2026, 3, 8));    // Sunday, inclusive
+        AddExpense(db, coach.Id, "Day before the week", 20_000, new DateOnly(2026, 3, 7)); // Saturday
         AddExpense(db, coach.Id, "Month starts", 10_000, new DateOnly(2026, 3, 1));   // inclusive
         AddExpense(db, coach.Id, "Day before the month", 5_000, new DateOnly(2026, 2, 28));
         AddExpense(db, coach.Id, "Year starts", 3_000, new DateOnly(2026, 1, 1));     // inclusive

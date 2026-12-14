@@ -7,7 +7,11 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
-## Weekly booking reminder on Saturday
+## Weeks run Sunday to Saturday; weekly booking reminder on Saturday
+
+**Changed.** The week starts on **Sunday**, not Monday. `Weekly` on the dashboard and the finance
+summary is now the current Sunday-to-Saturday week in the coach's zone (it was Monday to Sunday).
+No request or response shape changed.
 
 **Changed.** `WeeklyBookingReminder` goes out on **Saturdays** at 10:00 Cairo time, the day before
 the week starts (weeks run Sunday to Saturday). "Nothing booked" now means no scheduled session

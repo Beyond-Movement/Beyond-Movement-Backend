@@ -12,7 +12,7 @@ namespace BeyondMovement.Api.Dashboard;
 /// </summary>
 public enum DashboardPeriod
 {
-    /// <summary>The current calendar week, starting Monday.</summary>
+    /// <summary>The current calendar week, Sunday to Saturday.</summary>
     Weekly,
 
     /// <summary>The current calendar month, from the 1st.</summary>
