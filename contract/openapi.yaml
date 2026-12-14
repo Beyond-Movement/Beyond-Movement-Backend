@@ -113,9 +113,9 @@ paths:
       summary: Today's "Beyond Movement today" text.
       description: 'For the athlete''s Home. The same text for every athlete of the
         coach all day, changing at the coach''s midnight: a quote the coach dated
-        today, else one of her undated quotes in turn, else a built-in one. Always
-        200; earlier versions answered 204 when the coach had no quotes, and still
-        may be met by old apps.'
+        today, else one of her undated quotes in turn, else a built-in one. Never
+        the riddle''s answer. Always 200; earlier versions answered 204 when the coach
+        had no quotes, and still may be met by old apps.'
       operationId: GetMyQuote
       responses:
         '200':
@@ -1474,9 +1474,10 @@ paths:
       - Quotes
       summary: Add a quote for the athletes' Home.
       description: text is required, non-blank, trimmed, at most 500 characters. author
-        is optional, at most 100 characters; blank reads back as null. showOn (yyyy-MM-dd,
-        the coach's calendar) makes it that day's text and keeps it out of the rotation;
-        left out, the quote joins the rotation.
+        is optional, at most 100 characters; blank reads back as null. answer is a
+        riddle's answer, optional, at most 200 characters, and only ever shown to
+        the coach. showOn (yyyy-MM-dd, the coach's calendar) makes it that day's text
+        and keeps it out of the rotation; left out, the quote joins the rotation.
       operationId: CreateQuote
       requestBody:
         content:
@@ -1516,8 +1517,8 @@ paths:
       tags:
       - Quotes
       summary: Rewrite a quote.
-      description: 'A full replacement: send text, author and showOn every time; an
-        author or showOn left out is cleared. Same validation as POST. Another coach''s
+      description: 'A full replacement: send text, author, answer and showOn every
+        time; any of those left out is cleared. Same validation as POST. Another coach''s
         quote, or an unknown id, is 404 QUOTE_NOT_FOUND.'
       operationId: UpdateQuote
       parameters:
@@ -1602,6 +1603,58 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/quotes/import:
+    post:
+      tags:
+      - Quotes
+      summary: Add many texts at once from an Excel sheet.
+      description: 'multipart/form-data with one file field, an .xlsx up to 5 MB.
+        The first sheet is read: a header row naming a Content column (the text, line
+        breaks kept) and optionally a column whose header contains "answer" (a riddle''s
+        answer, coach only) and an Author column; other columns are ignored. Without
+        such a header, column A is the text and column B the answer, from the first
+        row. Every new text joins the rotation in sheet order. A text the coach already
+        has, ignoring case and spacing, is counted in alreadyThere and not added again,
+        so the same sheet can be uploaded twice. A row that is too long is listed
+        in problems with its row number; the other rows are still added. A file that
+        is not a workbook is 400 VALIDATION_FAILED.'
+      operationId: ImportQuotes
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  $ref: '#/components/schemas/IFormFile'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportQuotesResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/quotes/today:
     get:
       tags:
@@ -1611,7 +1664,8 @@ paths:
         today, plus where it came from: Scheduled (a quote dated today), Rotation
         (an undated quote, one a day in turn) or BuiltIn (the coach has no undated
         quotes). quoteId is set for the first two, so the coach can edit it; null
-        for BuiltIn. date is today in the coach''s calendar.'
+        for BuiltIn. answer is the riddle''s answer, if the coach gave one. date is
+        today in the coach''s calendar.'
       operationId: GetTodaysQuote
       responses:
         '200':
@@ -7911,6 +7965,26 @@ components:
           type:
           - 'null'
           - string
+    IFormFile:
+      type: string
+      format: binary
+    ImportQuotesResponse:
+      required:
+      - added
+      - alreadyThere
+      - problems
+      type: object
+      properties:
+        added:
+          type: integer
+          format: int32
+        alreadyThere:
+          type: integer
+          format: int32
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteSheetProblem'
     InvitationResponse:
       required:
       - id
@@ -8802,6 +8876,7 @@ components:
       - id
       - text
       - author
+      - answer
       - showOn
       - createdAtUtc
       - updatedAtUtc
@@ -8816,6 +8891,10 @@ components:
           type:
           - 'null'
           - string
+        answer:
+          type:
+          - 'null'
+          - string
         showOn:
           type:
           - 'null'
@@ -8827,6 +8906,17 @@ components:
         updatedAtUtc:
           type: string
           format: date-time
+    QuoteSheetProblem:
+      required:
+      - row
+      - message
+      type: object
+      properties:
+        row:
+          type: integer
+          format: int32
+        message:
+          type: string
     RefreshRequest:
       required:
       - refreshToken
@@ -9029,6 +9119,10 @@ components:
           - 'null'
           - string
           format: date
+        answer:
+          type:
+          - 'null'
+          - string
     SaveSessionNoteRequest:
       required:
       - title
@@ -9373,6 +9467,7 @@ components:
       - quoteId
       - text
       - author
+      - answer
       - date
       - source
       type: object
@@ -9385,6 +9480,10 @@ components:
         text:
           type: string
         author:
+          type:
+          - 'null'
+          - string
+        answer:
           type:
           - 'null'
           - string

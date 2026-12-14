@@ -20,7 +20,9 @@ public enum DailyQuoteSource
 
 /// <param name="QuoteId">The coach's quote, so the Admin can edit it; null for a built-in one.</param>
 /// <param name="Date">Today, in the coach's calendar.</param>
-public sealed record DailyQuote(Guid? QuoteId, string Text, string? Author, DateOnly Date, DailyQuoteSource Source);
+/// <param name="Answer">A riddle's answer: for the coach, never sent to athletes.</param>
+public sealed record DailyQuote(
+    Guid? QuoteId, string Text, string? Author, string? Answer, DateOnly Date, DailyQuoteSource Source);
 
 /// <summary>
 /// Decides the "Beyond Movement today" text: one per day, the same for every athlete of a coach,
@@ -87,7 +89,7 @@ public sealed class DailyQuotes(AppDbContext db, IClock clock)
             .OrderByDescending(x => x.UpdatedAtUtc).ThenBy(x => x.Id)
             .FirstOrDefaultAsync(ct);
         if (scheduled is not null)
-            return new DailyQuote(scheduled.Id, scheduled.Text, scheduled.Author, today, DailyQuoteSource.Scheduled);
+            return new DailyQuote(scheduled.Id, scheduled.Text, scheduled.Author, scheduled.Answer, today, DailyQuoteSource.Scheduled);
 
         // Oldest first, so a new quote joins the end of the turn order.
         var rotation = db.Quotes.AsNoTracking().Where(x => x.CoachId == coachId && x.ShowOn == null);
@@ -99,10 +101,10 @@ public sealed class DailyQuotes(AppDbContext db, IClock clock)
                 .Skip(today.DayNumber % count)
                 .FirstOrDefaultAsync(ct);
             if (pick is not null)
-                return new DailyQuote(pick.Id, pick.Text, pick.Author, today, DailyQuoteSource.Rotation);
+                return new DailyQuote(pick.Id, pick.Text, pick.Author, pick.Answer, today, DailyQuoteSource.Rotation);
         }
 
         var builtIn = BuiltIn[today.DayNumber % BuiltIn.Count];
-        return new DailyQuote(null, builtIn.Text, builtIn.Author, today, DailyQuoteSource.BuiltIn);
+        return new DailyQuote(null, builtIn.Text, builtIn.Author, null, today, DailyQuoteSource.BuiltIn);
     }
 }

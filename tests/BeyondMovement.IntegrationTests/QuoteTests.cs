@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ClosedXML.Excel;
 
 namespace BeyondMovement.IntegrationTests;
 
@@ -157,5 +158,114 @@ public sealed class QuoteTests(QuoteApiFactory factory) : IClassFixture<QuoteApi
             HttpStatusCode.Forbidden,
             (await athlete.PostAsJsonAsync("/api/v1/quotes", new { text = "Mine" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await athlete.GetAsync("/api/v1/quotes/today")).StatusCode);
+    }
+
+    /// <summary>The coach's own layout: a header row, Content, then the riddle's answer.</summary>
+    private static byte[] Sheet(params (string Content, string? Answer)[] rows)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("Beyond Movement Today");
+        sheet.Cell(1, 1).Value = "Content";
+        sheet.Cell(1, 2).Value = "Riddle answer (for you only)";
+        for (var i = 0; i < rows.Length; i++)
+        {
+            sheet.Cell(i + 2, 1).Value = rows[i].Content;
+            if (rows[i].Answer is { } answer) sheet.Cell(i + 2, 2).Value = answer;
+        }
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    private static async Task<HttpResponseMessage> UploadAsync(HttpClient client, byte[] bytes, string name = "today.xlsx")
+    {
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        form.Add(file, "file", name);
+        return await client.PostAsync("/api/v1/quotes/import", form);
+    }
+
+    [Fact]
+    public async Task The_coach_uploads_her_sheet_and_riddle_answers_stay_hers()
+    {
+        var admin = await AdminAsync();
+        var athlete = await AthleteAsync();
+
+        const string quote =
+            "\"I don't think limits.\" — Usain Bolt\r\n\r\nWhat can you learn from this quote? Message your coach for a quick reflection on it!";
+        const string riddle = "What has a neck but no head?\n\nMessage your coach with your answer.";
+        var bytes = Sheet(
+            (quote, null),
+            (riddle, "A bottle"),
+            ("", null),
+            (new string('a', 501), null),
+            ("  what has a NECK but no head?\n\nMessage your coach with your answer.  ", "Twice"));
+
+        var upload = await UploadAsync(admin, bytes);
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+        var result = await upload.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, result.GetProperty("added").GetInt32());
+        Assert.Equal(1, result.GetProperty("alreadyThere").GetInt32());
+        var problem = Assert.Single(result.GetProperty("problems").EnumerateArray());
+        Assert.Equal(5, problem.GetProperty("row").GetInt32());
+
+        // In the rotation, in sheet order, line breaks kept, the answer kept for the coach.
+        var list = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes")).EnumerateArray().ToList();
+        Assert.Equal(2, list.Count);
+        Assert.Equal(riddle, list[0].GetProperty("text").GetString());
+        Assert.Equal("A bottle", list[0].GetProperty("answer").GetString());
+        Assert.Equal(quote.Replace("\r\n", "\n"), list[1].GetProperty("text").GetString());
+        Assert.Equal(JsonValueKind.Null, list[1].GetProperty("answer").ValueKind);
+        Assert.All(list, x => Assert.Equal(JsonValueKind.Null, x.GetProperty("showOn").ValueKind));
+
+        // The same sheet again adds nothing.
+        var again = await (await UploadAsync(admin, bytes)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, again.GetProperty("added").GetInt32());
+        Assert.Equal(3, again.GetProperty("alreadyThere").GetInt32());
+
+        // Today's riddle: the coach sees its answer, the athlete only the riddle.
+        var today = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes/today")).GetProperty("date").GetString();
+        var dated = await admin.PostAsJsonAsync("/api/v1/quotes",
+            new { text = "What has hands but can't clap?", answer = " A clock ", showOn = today });
+        Assert.Equal(HttpStatusCode.Created, dated.StatusCode);
+        var coachSees = await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes/today");
+        Assert.Equal("A clock", coachSees.GetProperty("answer").GetString());
+        Assert.Equal("What has hands but can't clap?", await AthleteSeesAsync(athlete));
+
+        foreach (var item in (await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes")).EnumerateArray())
+            await admin.DeleteAsync($"/api/v1/quotes/{item.GetProperty("id").GetGuid()}");
+    }
+
+    [Fact]
+    public async Task A_sheet_without_headers_is_read_from_the_first_row()
+    {
+        var admin = await AdminAsync();
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("Sheet1");
+        sheet.Cell(1, 1).Value = "What can you catch but not throw?";
+        sheet.Cell(1, 2).Value = "A cold";
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        var result = await (await UploadAsync(admin, stream.ToArray())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, result.GetProperty("added").GetInt32());
+        var item = Assert.Single((await admin.GetFromJsonAsync<JsonElement>("/api/v1/quotes")).EnumerateArray());
+        Assert.Equal("A cold", item.GetProperty("answer").GetString());
+        await admin.DeleteAsync($"/api/v1/quotes/{item.GetProperty("id").GetGuid()}");
+    }
+
+    [Fact]
+    public async Task Only_an_excel_sheet_from_the_coach_is_accepted()
+    {
+        var admin = await AdminAsync();
+        var notASheet = await UploadAsync(admin, "Content,Answer\nHi,There"u8.ToArray(), "today.csv");
+        Assert.Equal(HttpStatusCode.BadRequest, notASheet.StatusCode);
+        Assert.Contains("VALIDATION_FAILED", await notASheet.Content.ReadAsStringAsync());
+
+        var athlete = await AthleteAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await UploadAsync(athlete, Sheet(("Mine", null)))).StatusCode);
     }
 }
