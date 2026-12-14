@@ -26,14 +26,15 @@ public sealed class DashboardPeriodTests
     }
 
     [Theory]
-    // Monday itself starts the week...
-    [InlineData("2026-03-09T09:00:00Z", "2026-03-09", "2026-03-16")]
+    // Sunday itself starts the week...
+    [InlineData("2026-03-08T09:00:00Z", "2026-03-08", "2026-03-15")]
     // ...midweek resolves back to it...
-    [InlineData("2026-03-12T09:00:00Z", "2026-03-09", "2026-03-16")]
-    // ...and Sunday belongs to the week that began the PREVIOUS Monday, which is the case a
-    // naive (DayOfWeek - Monday) would push into the wrong week.
-    [InlineData("2026-03-15T09:00:00Z", "2026-03-09", "2026-03-16")]
-    public void The_week_starts_on_monday(string nowUtc, string expectedStart, string expectedEnd)
+    [InlineData("2026-03-12T09:00:00Z", "2026-03-08", "2026-03-15")]
+    // ...Saturday is the last day of it...
+    [InlineData("2026-03-14T20:00:00Z", "2026-03-08", "2026-03-15")]
+    // ...and Saturday 23:00 in Cairo is still Saturday there, though Sunday is near.
+    [InlineData("2026-03-14T21:30:00Z", "2026-03-08", "2026-03-15")]
+    public void The_week_runs_sunday_to_saturday(string nowUtc, string expectedStart, string expectedEnd)
     {
         var window = DashboardPeriods.Window(
             DashboardPeriod.Weekly, DateTime.Parse(nowUtc).ToUniversalTime(), Cairo);

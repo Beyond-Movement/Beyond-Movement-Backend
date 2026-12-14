@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Dashboard;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Modules.Identity.Domain;
@@ -49,9 +50,10 @@ public sealed class AthleteBroadcasts(
 }
 
 /// <summary>
-/// Sunday morning, every active athlete with nothing booked for the coming week is reminded to
-/// book their session. One a week at most, whatever retries or overlaps (the dedup key is the
-/// date); an athlete who turned session reminders off is left alone.
+/// Saturday morning, the day before the week starts (weeks run Sunday to Saturday), every active
+/// athlete with nothing booked for the coming week is reminded to book their session. One a week
+/// at most, whatever retries or overlaps (the dedup key is the week's Sunday); an athlete who
+/// turned session reminders off is left alone.
 /// </summary>
 public sealed class WeeklyBookingReminderJob(
     AppDbContext db,
@@ -60,27 +62,37 @@ public sealed class WeeklyBookingReminderJob(
 {
     public const string RecurringJobId = "notifications:weekly-booking-reminder";
 
-    /// <summary>Sundays at 10:00, in <see cref="ScheduleTimeZone"/>.</summary>
-    public const string Cron = "0 10 * * 0";
+    /// <summary>Saturdays at 10:00, in <see cref="ScheduleTimeZone"/>.</summary>
+    public const string Cron = "0 10 * * 6";
     public const string ScheduleTimeZone = "Africa/Cairo";
 
     public const string Title = "Book this week's session";
     public const string Body =
         "New week, new targets, same solid mentality. Don't forget to book your weekly mental session.";
 
-    /// <summary>Booked anything starting within this long: no reminder.</summary>
-    public static readonly TimeSpan Week = TimeSpan.FromDays(7);
+    /// <summary>
+    /// The coming week, as UTC instants: from the next midnight in <see cref="ScheduleTimeZone"/>
+    /// for seven days, so on Saturday it is Sunday to Saturday. A session later the same Saturday
+    /// belongs to the week that is ending and does not count as booked.
+    /// </summary>
+    public static (DateTime StartUtc, DateTime EndUtc, DateOnly FirstDay) ComingWeek(DateTime nowUtc, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), zone);
+        var first = DateOnly.FromDateTime(local).AddDays(1);
+        DateTime Utc(DateOnly day) => TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified), zone);
+        return (Utc(first), Utc(first.AddDays(7)), first);
+    }
 
     [AutomaticRetry(Attempts = 0)]
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task<int> RunAsync(CancellationToken ct)
     {
-        var now = clock.UtcNow;
-        var weekEnd = now.Add(Week);
+        var (weekStart, weekEnd, firstDay) = ComingWeek(clock.UtcNow, DashboardPeriods.Resolve(ScheduleTimeZone));
 
         var booked = from session in db.Sessions
                      where session.Status == SessionStatus.Scheduled
-                           && session.ScheduledEndUtc > now && session.ScheduledStartUtc < weekEnd
+                           && session.ScheduledStartUtc >= weekStart && session.ScheduledStartUtc < weekEnd
                      join profile in db.AthleteProfiles on session.AthleteProfileId equals profile.Id
                      select profile.UserId;
 
@@ -92,7 +104,7 @@ public sealed class WeeklyBookingReminderJob(
             .Select(x => x.Id)
             .ToListAsync(ct);
 
-        var week = DateOnly.FromDateTime(now).ToString("yyyy-MM-dd");
+        var week = firstDay.ToString("yyyy-MM-dd");
         await publisher.PublishAsync(athletes.Select(userId => new NotificationDraft(
             userId, NotificationType.WeeklyBookingReminder, Title, Body,
             NotificationLinks.AthleteBook, null, $"weekly-booking:{week}")), ct);

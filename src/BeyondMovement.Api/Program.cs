@@ -449,7 +449,7 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
         SessionReminderJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
         "*/15 * * * *");
-    // Sunday morning: athletes with nothing booked this week are reminded to book.
+    // Saturday morning: athletes with nothing booked for the week starting Sunday are reminded.
     recurringJobs.AddOrUpdate<WeeklyBookingReminderJob>(
         WeeklyBookingReminderJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),

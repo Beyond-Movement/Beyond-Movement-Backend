@@ -58,7 +58,7 @@ public sealed class FinanceSummaryTests(FinanceSummaryApiFactory factory)
     /// <summary>
     /// Weekly. Income is the 400,000 payment plus the comped package, which adds one to the count
     /// and nothing to the total. Expenses are the two inside the Cairo week, one of them dated on
-    /// the Monday the week begins.
+    /// the Sunday the week begins.
     /// </summary>
     [Fact]
     public async Task Weekly_counts_only_what_falls_in_the_coachs_week()
@@ -230,7 +230,7 @@ public sealed class FinanceSummaryTests(FinanceSummaryApiFactory factory)
     /// hours out, and the expenses on the boundary days would fall on the wrong side.
     /// </summary>
     [Theory]
-    [InlineData("Weekly", "2026-03-08T22:00:00Z", "2026-03-15T22:00:00Z")]
+    [InlineData("Weekly", "2026-03-07T22:00:00Z", "2026-03-14T22:00:00Z")]
     [InlineData("Monthly", "2026-02-28T22:00:00Z", "2026-03-31T22:00:00Z")]
     [InlineData("Yearly", "2025-12-31T22:00:00Z", "2026-12-31T22:00:00Z")]
     public async Task The_window_is_the_coachs_local_calendar_converted_to_utc(
