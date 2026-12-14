@@ -28,11 +28,11 @@ public readonly record struct DashboardWindow(DateTime? FromUtc, DateTime? ToUtc
 public static class DashboardPeriods
 {
     /// <summary>
-    /// The week starts <b>Monday</b>. Chosen deliberately and pinned here rather than taken from
-    /// the server's culture, which would make the same request answer differently depending on
-    /// where it ran.
+    /// The week starts <b>Sunday</b> and ends Saturday: the coach's week, and the one the weekly
+    /// booking reminder is sent the day before. Pinned here rather than taken from the server's
+    /// culture, which would make the same request answer differently depending on where it ran.
     /// </summary>
-    public const DayOfWeek FirstDayOfWeek = DayOfWeek.Monday;
+    public const DayOfWeek FirstDayOfWeek = DayOfWeek.Sunday;
 
     /// <summary>
     /// The Admin's zone, or UTC when the stored value is not one this server recognises.
@@ -94,8 +94,8 @@ public static class DashboardPeriods
 
     private static (DateTime Start, DateTime End) WeekOf(DateTime local)
     {
-        // Sunday is day 0, so without the +7 a Sunday would walk back to a negative offset and
-        // land in the wrong week. Sunday belongs to the week that began the previous Monday.
+        // Days before FirstDayOfWeek in .NET's numbering would go negative without the +7.
+        // With a Sunday start: Sunday is 0 days in, Saturday 6.
         var daysSinceStart = ((int)local.DayOfWeek - (int)FirstDayOfWeek + 7) % 7;
         var start = local.Date.AddDays(-daysSinceStart);
         return (start, start.AddDays(7));

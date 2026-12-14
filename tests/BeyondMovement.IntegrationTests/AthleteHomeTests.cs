@@ -133,7 +133,7 @@ public sealed class AthleteHomeTests(AthleteHomeApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task On_sunday_athletes_with_nothing_booked_are_reminded_to_book_once()
+    public async Task On_saturday_athletes_with_nothing_booked_for_the_coming_week_are_reminded_once()
     {
         var (idle, _) = await AthleteAsync();
         var (booked, _) = await AthleteAsync();

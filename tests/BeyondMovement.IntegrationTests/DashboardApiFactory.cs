@@ -24,7 +24,7 @@ public sealed class FixedClock : IClock
 /// is exact and the expected counts can be written down rather than computed.
 /// <para>
 /// Without a fixed clock these tests would assert different windows depending on the day they
-/// ran, and "weekly" would be empty every Monday morning. The pinned instant is a Thursday, so
+/// ran, and "weekly" would be empty every Sunday morning. The pinned instant is a Thursday, so
 /// the current week has days on both sides of it.
 /// </para>
 /// </summary>
