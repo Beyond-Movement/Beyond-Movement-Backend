@@ -7,6 +7,19 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## "Beyond Movement Today" sheet upload and riddle answers
+
+**Added.** `POST /quotes/import` (Admin), `multipart/form-data` with one `file` field: the coach's
+Excel sheet (.xlsx, up to 5 MB). The first sheet's header row names a `Content` column and,
+optionally, a column whose header contains "answer" and an `Author` column; without a header,
+column A is the text and column B the answer. New rows join the rotation in sheet order; a text
+she already has (ignoring case and spacing) is skipped. Returns `{ added, alreadyThere, problems:
+[{ row, message }] }`. A file that is not a workbook is 400 `VALIDATION_FAILED`.
+
+**Added.** Quotes take an optional `answer` (a riddle's answer, max 200), for the coach only.
+`QuoteResponse` and `GET /quotes/today` carry `answer`; `GET /me/quote` never does. `PUT
+/quotes/{id}` is a full replacement, so send `answer` again or it is cleared.
+
 ## Announcements, "Beyond Movement today" for everyone, the weekly booking reminder
 
 **Added.** Announcements. Admin: `GET /announcements` (live first, newest first, then up to 30

@@ -144,6 +144,10 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Answer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Author")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
