@@ -7,6 +7,12 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Weekly booking reminder on Saturday
+
+**Changed.** `WeeklyBookingReminder` goes out on **Saturdays** at 10:00 Cairo time, the day before
+the week starts (weeks run Sunday to Saturday). "Nothing booked" now means no scheduled session
+starting in the coming Sunday-to-Saturday week. No request or response shape changed.
+
 ## "Beyond Movement Today" sheet upload and riddle answers
 
 **Added.** `POST /quotes/import` (Admin), `multipart/form-data` with one `file` field: the coach's
