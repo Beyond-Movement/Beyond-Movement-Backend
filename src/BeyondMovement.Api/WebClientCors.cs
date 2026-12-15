@@ -51,10 +51,13 @@ public static class WebClientCors
     /// needs no entry; <c>Content-Type: application/json</c> is not, which is why every write is
     /// preflighted. <c>X-Correlation-ID</c> is sent on every request by the client's interceptor,
     /// so without it here every preflight would fail. <c>X-Token-Transport</c> opts the PWA's auth
-    /// calls into the refresh cookie (<see cref="TokenTransport"/>).
+    /// calls into the refresh cookie (<see cref="TokenTransport"/>). <c>X-Athlete-Id</c> is the
+    /// child a parent acts for (<see cref="Parents.ParentAccessMiddleware"/>): without it here
+    /// every parent request for a child would fail in the browser before reaching the server.
     /// </summary>
     private static readonly string[] Headers =
-        ["Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-ID", TokenTransport.HeaderName];
+        ["Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-ID", TokenTransport.HeaderName,
+         Parents.ParentAccessMiddleware.AthleteHeader];
 
     /// <summary>
     /// How long a browser may reuse a preflight answer. Each authenticated request is otherwise

@@ -193,6 +193,18 @@ public sealed class CorsTests(WebClientApiFactory factory) : IClassFixture<WebCl
         Assert.Contains("idempotency-key", AllowHeaders(response));
     }
 
+    /// <summary>A parent's request for their child carries X-Athlete-Id; the browser must be let send it.</summary>
+    [Fact]
+    public async Task Preflight_for_a_parent_allows_the_athlete_header()
+    {
+        var response = await PreflightAsync("/api/v1/sessions/upcoming", Pwa, "GET",
+            "authorization,x-athlete-id,x-correlation-id");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(Pwa, AllowOrigin(response));
+        Assert.Contains("x-athlete-id", AllowHeaders(response));
+    }
+
     [Fact]
     public async Task Preflight_from_an_unknown_origin_is_not_allowed()
     {
@@ -211,7 +223,7 @@ public sealed class CorsTests(WebClientApiFactory factory) : IClassFixture<WebCl
     {
         var response = await PreflightAsync("/api/v1/auth/me", Pwa, "GET", "authorization,x-something-else");
 
-        Assert.Equal(["authorization", "content-type", "idempotency-key", "x-correlation-id", "x-token-transport"],
+        Assert.Equal(["authorization", "content-type", "idempotency-key", "x-correlation-id", "x-token-transport", "x-athlete-id"],
             AllowHeaders(response));
     }
 
