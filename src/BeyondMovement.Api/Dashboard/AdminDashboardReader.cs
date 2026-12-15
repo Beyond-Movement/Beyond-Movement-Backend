@@ -69,8 +69,9 @@ public sealed class AdminDashboardReader(AppDbContext db, IClock clock)
         DashboardWindow window,
         CancellationToken ct)
     {
+        // Imported history (before the app) is not the coach's work in this period.
         var query = db.Sessions.AsNoTracking()
-            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended);
+            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported);
 
         // ScheduledStartUtc, not AttendedAtUtc: a session belongs to the period it happened in,
         // not to whenever the coach got around to marking it. Half-open, so a session exactly on

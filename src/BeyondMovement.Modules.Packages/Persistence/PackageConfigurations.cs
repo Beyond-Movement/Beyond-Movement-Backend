@@ -104,6 +104,7 @@ public sealed class PurchasedPackageConfiguration : IEntityTypeConfiguration<Pur
 {
     public void Configure(EntityTypeBuilder<PurchasedPackage> b)
     {
+        b.Property(x => x.Imported).HasDefaultValue(false);
         b.ToTable("PurchasedPackages", t =>
         {
             t.HasCheckConstraint("CK_PurchasedPackages_TotalSessions", "\"TotalSessions\" > 0");

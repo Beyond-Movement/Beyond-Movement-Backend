@@ -65,8 +65,9 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
         var names = athletes.ToDictionary(x => x.ProfileId, x => x.Name);
         string NameOf(Guid profileId) => names.GetValueOrDefault(profileId, "Former athlete");
 
+        // Imported history (before the app) is left out of the coach's report.
         var sessions = await db.Sessions.AsNoTracking()
-            .Where(x => x.CoachId == coachId && x.ScheduledStartUtc >= fromUtc && x.ScheduledStartUtc < toUtc)
+            .Where(x => x.CoachId == coachId && x.ScheduledStartUtc >= fromUtc && x.ScheduledStartUtc < toUtc && !x.Imported)
             .Select(x => new SessionRow(
                 x.AthleteProfileId, x.ScheduledStartUtc, x.DurationMinutes, x.DeliveryType, x.Status,
                 x.LocationOrPlatform))
@@ -295,7 +296,7 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
         var toUtc = window.ToUtc!.Value;
 
         var attended = await db.Sessions.AsNoTracking()
-            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended
+            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported
                         && x.ScheduledStartUtc >= fromUtc && x.ScheduledStartUtc < toUtc)
             .Select(x => new { x.AthleteProfileId, x.DurationMinutes })
             .ToListAsync(ct);

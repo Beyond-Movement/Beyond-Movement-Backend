@@ -85,6 +85,14 @@ public sealed class PurchasedPackage
     public DateTime UpdatedAtUtc { get; private set; }
 
     /// <summary>
+    /// Brought in from the coach's records from before the app, as history only: no payment
+    /// stands behind it, so it never appears in Finance.
+    /// </summary>
+    public bool Imported { get; private set; }
+
+    public void MarkImported() => Imported = true;
+
+    /// <summary>
     /// Optimistic concurrency on the deduction path. Two "Mark as Attended" taps that arrive
     /// together must produce one success and one conflict, never two deductions — this is the
     /// half of that guarantee the database enforces (architecture section 6.6).
