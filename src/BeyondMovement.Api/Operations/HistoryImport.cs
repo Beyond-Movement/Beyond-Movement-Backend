@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using BeyondMovement.Api.Dashboard;
 using BeyondMovement.Infrastructure;
+using BeyondMovement.Modules.Athletes.Domain;
+using BeyondMovement.Modules.Identity.Services;
 using BeyondMovement.Modules.Identity.Domain;
 using BeyondMovement.Modules.Packages.Domain;
 using BeyondMovement.Modules.Scheduling.Domain;
@@ -38,7 +40,13 @@ public static class HistoryImport
 
     /// <param name="History">Packages finished before the current one, e.g. 2 x Beyond.</param>
     /// <param name="Current">The package in use now; null when there is none.</param>
-    public sealed record ImportAthlete(string Name, string Email, List<ImportHistory>? History, ImportCurrent? Current);
+    /// <param name="ParentEmail">
+    /// A parent to set up for the athlete: invited WITHOUT an email (the coach sends the code from
+    /// the athlete's Parents section, with Resend), or linked at once if they already have a
+    /// parent account.
+    /// </param>
+    public sealed record ImportAthlete(string Name, string Email, List<ImportHistory>? History, ImportCurrent? Current,
+        string? ParentEmail = null);
 
     /// <param name="Type">The catalogue package's name: Basic or Beyond.</param>
     public sealed record ImportHistory(string Type, int Count);
@@ -80,6 +88,7 @@ public static class HistoryImport
 
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tokens = scope.ServiceProvider.GetRequiredService<ITokenService>();
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
 
@@ -102,6 +111,55 @@ public static class HistoryImport
                 skipped++;
                 continue;
             }
+            // The parent first, whatever happens to the packages below: it has its own once-only rule.
+            if (!string.IsNullOrWhiteSpace(row.ParentEmail))
+            {
+                var parentEmail = row.ParentEmail.Trim().ToLowerInvariant();
+                var who = $"parent <{Mask(parentEmail)}> for {row.Name}";
+                var existing = await db.Users.AsNoTracking()
+                    .Where(x => x.Email == parentEmail && x.Status != UserStatus.Deleted)
+                    .Select(x => new { x.Id, x.Role, x.CoachId }).FirstOrDefaultAsync(ct);
+                if (parentEmail == email)
+                {
+                    Console.WriteLine($"PROBLEM {who}: the parent's email is the athlete's own.");
+                    problems++;
+                }
+                else if (existing is not null && (existing.Role != UserRole.Parent || existing.CoachId != athlete.CoachId))
+                {
+                    Console.WriteLine($"PROBLEM {who}: this email already has an athlete or coach account.");
+                    problems++;
+                }
+                else if (existing is not null)
+                {
+                    if (await db.ParentLinks.AnyAsync(x => x.ParentUserId == existing.Id && x.AthleteProfileId == athlete.ProfileId, ct))
+                        Console.WriteLine($"PARENT  {who}: already linked. Nothing to do.");
+                    else
+                    {
+                        Console.WriteLine($"PARENT  {who}: has a parent account; will be linked (no email).");
+                        var (parentId, coach, child) = (existing.Id, athlete.CoachId, athlete.ProfileId);
+                        plans.Add(() => db.ParentLinks.Add(ParentLink.Create(coach, parentId, child, now)));
+                    }
+                }
+                else if (await db.Invitations.AnyAsync(x => x.Email == parentEmail && x.Status == InvitationStatus.Pending
+                             && x.Role == UserRole.Athlete, ct))
+                {
+                    Console.WriteLine($"PROBLEM {who}: this email has a pending athlete invitation.");
+                    problems++;
+                }
+                else if (await db.Invitations.AnyAsync(x => x.Email == parentEmail && x.Status == InvitationStatus.Pending
+                             && x.Role == UserRole.Parent && x.AthleteProfileId == athlete.ProfileId, ct))
+                {
+                    Console.WriteLine($"PARENT  {who}: already invited. Nothing to do.");
+                }
+                else
+                {
+                    Console.WriteLine($"PARENT  {who}: will be set up as Invited, NOT emailed (the coach sends it with Resend).");
+                    var (coach, child) = (athlete.CoachId, athlete.ProfileId);
+                    plans.Add(() => db.Invitations.Add(Invitation.CreateForParent(parentEmail,
+                        tokens.Hash(InvitationCode.Normalize(InvitationCode.Generate())), coach, coach, child, now)));
+                }
+            }
+
             if (await db.PurchasedPackages.AnyAsync(x => x.AthleteProfileId == athlete.ProfileId, ct))
             {
                 Console.WriteLine($"SKIP    {label}: already has packages in the app (imported before, or added by the coach). Not touched.");
@@ -166,7 +224,7 @@ public static class HistoryImport
         foreach (var plan in plans) plan();
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        Console.WriteLine($"Imported {ready} athletes' history.");
+        Console.WriteLine($"Imported {ready} athletes' history, and the parents listed above.");
         logger.LogInformation("History imported for {Count} athletes", ready);
         return 0;
     }

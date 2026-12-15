@@ -163,4 +163,48 @@ public sealed class HistoryImportTests(HistoryImportApiFactory factory) : IClass
         Assert.Equal(3, await RunAsync(data, apply: true));
         Assert.False(await QueryAsync(db => db.PurchasedPackages.AnyAsync(x => x.AthleteProfileId == profile)));
     }
+
+    [Fact]
+    public async Task Parents_are_set_up_without_any_email_and_only_once()
+    {
+        var (athlete, athleteEmail) = await factory.NewAthleteAsync();
+        var (other, otherEmail) = await factory.NewAthleteAsync();
+        var profile = await QueryAsync(db => db.AthleteProfiles.Where(x => x.UserId == athlete).Select(x => x.Id).SingleAsync());
+        int Emails() { using var scope = factory.Services.CreateScope(); return scope.ServiceProvider.GetRequiredService<TestEmailOutbox>().Messages.Count; }
+        var sentBefore = Emails();
+
+        var data = new
+        {
+            athletes = new object[]
+            {
+                new { name = "With parent", email = athleteEmail, history = Array.Empty<object>(), current = (object?)null,
+                      parentEmail = " Parent.Of.Import@Nowhere.Test " },
+                new { name = "Bad parent", email = otherEmail, history = Array.Empty<object>(), current = (object?)null,
+                      parentEmail = athleteEmail }
+            }
+        };
+
+        // An athlete's email cannot be a parent's: the whole import stops.
+        Assert.Equal(3, await RunAsync(data, apply: true));
+        Assert.False(await QueryAsync(db => db.Invitations.AnyAsync(x => x.Email == "parent.of.import@nowhere.test")));
+
+        var good = new { athletes = new[] { ((object[])data.GetType().GetProperty("athletes")!.GetValue(data)!)[0] } };
+        Assert.Equal(0, await RunAsync(good, apply: true));
+        var invitation = await QueryAsync(db => db.Invitations.AsNoTracking().SingleAsync(x => x.Email == "parent.of.import@nowhere.test"));
+        Assert.Equal(BeyondMovement.Modules.Identity.Domain.UserRole.Parent, invitation.Role);
+        Assert.Equal(profile, invitation.AthleteProfileId);
+        Assert.Equal(sentBefore, Emails());   // set up, never emailed: the coach sends it with Resend
+
+        // Again: nothing new.
+        Assert.Equal(0, await RunAsync(good, apply: true));
+        Assert.Equal(1, await QueryAsync(db => db.Invitations.CountAsync(x => x.Email == "parent.of.import@nowhere.test")));
+        Assert.Equal(sentBefore, Emails());
+
+        // The coach's Resend (adding the same email on the athlete) emails a fresh code, still one invitation.
+        var admin = await AdminAsync();
+        var resend = await admin.PostAsJsonAsync($"/api/v1/athletes/{athlete}/parents", new { email = "parent.of.import@nowhere.test" });
+        Assert.Equal(System.Net.HttpStatusCode.Created, resend.StatusCode);
+        Assert.Equal(sentBefore + 1, Emails());
+        Assert.Equal(1, await QueryAsync(db => db.Invitations.CountAsync(x => x.Email == "parent.of.import@nowhere.test")));
+    }
 }
