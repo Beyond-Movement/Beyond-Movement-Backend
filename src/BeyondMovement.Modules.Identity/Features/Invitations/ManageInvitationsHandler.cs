@@ -21,7 +21,8 @@ public sealed class ManageInvitationsHandler(
     public async Task<IReadOnlyList<InvitationResponse>> ListAsync(
         Guid coachId, InvitationStatus? status, CancellationToken ct = default)
     {
-        var query = db.Invitations.AsNoTracking().Where(i => i.CoachId == coachId);
+        // Athletes' invitations only: a parent's lives on their child's profile.
+        var query = db.Invitations.AsNoTracking().Where(i => i.CoachId == coachId && i.Role == UserRole.Athlete);
 
         if (status is not null)
             query = query.Where(i => i.Status == status);

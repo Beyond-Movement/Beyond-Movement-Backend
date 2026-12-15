@@ -171,6 +171,24 @@ public sealed class Session
         };
 
     /// <summary>
+    /// A parent's follow-up call, made when the coach accepts the request. Online, with no
+    /// Calendly identity, and it never consumes a package session (<see cref="ConsumptionFor"/>).
+    /// </summary>
+    public static Session CreateFollowUpCall(Guid coachId, Guid athleteProfileId, DateTime startUtc,
+        int durationMinutes, DateTime nowUtc) => new()
+        {
+            CoachId = coachId,
+            AthleteProfileId = athleteProfileId,
+            ScheduledStartUtc = EnsureUtc(startUtc),
+            ScheduledEndUtc = EnsureUtc(startUtc).AddMinutes(durationMinutes),
+            DurationMinutes = durationMinutes,
+            DeliveryType = DeliveryType.FollowUpCall,
+            LocationOrPlatform = "Online",
+            CreatedAtUtc = nowUtc,
+            UpdatedAtUtc = nowUtc
+        };
+
+    /// <summary>
     /// A face-to-face or online session the coach arranged outside Calendly (on WhatsApp, say)
     /// and adds herself. It has no Calendly identity, so it is cancelled locally and never moved
     /// through Calendly; attending it consumes one session like any other (BR-05).
@@ -210,6 +228,8 @@ public sealed class Session
     /// </summary>
     public int ConsumptionFor(SessionStatus outcome, bool noShowDeducts) => outcome switch
     {
+        // A parent's follow-up call is free: it never takes a session from a package.
+        _ when DeliveryType == DeliveryType.FollowUpCall => 0,
         // == true, not ?? throw: the column is only null on a row that predates the choice, and
         // an observation whose decision was never recorded must not invent one and deduct.
         SessionStatus.Attended when DeliveryType == DeliveryType.Observation =>

@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using BeyondMovement.Api.Middleware;
 using BeyondMovement.Api.Notifications;
 ﻿using System.Security.Claims;
@@ -36,6 +37,7 @@ public static class ObservationRequestEndpoints
     public static IEndpointRouteBuilder MapObservationRequestEndpoints(this IEndpointRouteBuilder app)
     {
         var mine = app.MapGroup("/api/v1/me/observation-requests")
+            .ParentActsForAthlete()
             .WithTags("Observation requests")
             .RequireAuthorization("AthleteOnly");
 

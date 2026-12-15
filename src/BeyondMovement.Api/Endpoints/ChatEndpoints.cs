@@ -128,9 +128,14 @@ public static class ChatEndpoints
         caller = null!;
         if (!principal.TryGetIdentity(out var userId, out var coachId)) return false;
 
-        var role = principal.FindFirstValue(TokenService.RoleClaim) == nameof(UserRole.Admin)
-            ? ChatParticipant.Admin
-            : ChatParticipant.Athlete;
+        // Only the coach and an athlete take part in chat. A parent, or a parent acting for their
+        // child, never does: refused here as well as at the parent gate.
+        var claimed = principal.FindFirstValue(TokenService.RoleClaim);
+        if (principal.FindFirstValue(BeyondMovement.Api.Parents.ParentAccessMiddleware.ActingParentClaim) is not null
+            || claimed is not (nameof(UserRole.Admin) or nameof(UserRole.Athlete)))
+            return false;
+
+        var role = claimed == nameof(UserRole.Admin) ? ChatParticipant.Admin : ChatParticipant.Athlete;
 
         caller = new ChatCaller(userId, coachId, role);
         return true;

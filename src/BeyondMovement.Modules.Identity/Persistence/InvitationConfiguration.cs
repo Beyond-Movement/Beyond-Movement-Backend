@@ -18,6 +18,9 @@ public sealed class InvitationConfiguration : IEntityTypeConfiguration<Invitatio
         b.HasIndex(x => x.CodeHash).IsUnique();
 
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.Role).HasConversion<string>().HasMaxLength(20).IsRequired()
+            .HasDefaultValue(UserRole.Athlete).HasSentinel((UserRole)(-1));
+        b.HasIndex(x => x.AthleteProfileId);
 
         // The athlete list and the invitations screen both filter by coach and status.
         b.HasIndex(x => new { x.CoachId, x.Status });

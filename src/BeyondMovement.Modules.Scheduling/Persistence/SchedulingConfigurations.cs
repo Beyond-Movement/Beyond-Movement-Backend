@@ -250,3 +250,36 @@ public sealed class SessionNoteAttachmentConfiguration : IEntityTypeConfiguratio
             .OnDelete(DeleteBehavior.SetNull);
     }
 }
+
+public sealed class FollowUpRequestConfiguration : IEntityTypeConfiguration<FollowUpRequest>
+{
+    public void Configure(EntityTypeBuilder<FollowUpRequest> b)
+    {
+        b.ToTable("FollowUpRequests", t =>
+        {
+            // The same two invariants as an observation request: Accepted carries its call, and
+            // only Accepted does; Pending has no resolution, every other status has one.
+            t.HasCheckConstraint("CK_FollowUpRequests_AcceptedHasSession",
+                "(\"Status\" = 'Accepted' AND \"SessionId\" IS NOT NULL) OR " +
+                "(\"Status\" <> 'Accepted' AND \"SessionId\" IS NULL)");
+            t.HasCheckConstraint("CK_FollowUpRequests_ResolvedConsistency",
+                "(\"Status\" = 'Pending' AND \"ResolvedAtUtc\" IS NULL AND \"ResolvedByUserId\" IS NULL) OR " +
+                "(\"Status\" <> 'Pending' AND \"ResolvedAtUtc\" IS NOT NULL AND \"ResolvedByUserId\" IS NOT NULL)");
+        });
+
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.Note).HasMaxLength(FollowUpRequest.MaxNoteLength);
+        b.Property(x => x.Version).IsRowVersion();
+
+        b.HasIndex(x => x.SessionId).IsUnique()
+            .HasFilter("\"SessionId\" IS NOT NULL")
+            .HasDatabaseName("IX_FollowUpRequests_OneRequestPerSession");
+
+        // The coach's tabs: this coach's requests by status, soonest first.
+        b.HasIndex(x => new { x.CoachId, x.Status, x.RequestedStartUtc });
+
+        // One child's requests: the parent's list, and the once-a-month check.
+        b.HasIndex(x => new { x.AthleteProfileId, x.RequestedStartUtc });
+    }
+}

@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using System.Security.Claims;
 using BeyondMovement.Api.Notifications;
 using BeyondMovement.Infrastructure;
@@ -104,6 +105,7 @@ public static class AnnouncementEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
 
         app.MapGet("/api/v1/me/announcements", Live)
+            .ParentActsForAthlete()
             .WithTags("Announcements")
             .RequireAuthorization("AthleteOnly")
             .WithName("GetMyAnnouncements")

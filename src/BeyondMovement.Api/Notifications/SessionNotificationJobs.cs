@@ -83,7 +83,13 @@ public sealed class SchedulingChangeNotificationJob(
 
         foreach (var recipient in new[] { p.Athlete, p.Coach })
         {
-            if (recipient.UserId == change.InitiatedByUserId) continue;
+            if (recipient.UserId == change.InitiatedByUserId)
+            {
+                // The athlete did it: they don't need telling, but their parents do.
+                if (recipient.UserId == p.Athlete.UserId)
+                    drafts.Add(Draft(change, session, recipient, p.Athlete, now) with { ParentsOnly = true });
+                continue;
+            }
             drafts.Add(Draft(change, session, recipient, p.Athlete, now));
         }
 

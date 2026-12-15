@@ -109,6 +109,33 @@ public static class ApiErrorCodes
     /// <summary>The email provider would not take the monthly report.</summary>
     public const string ReportEmailFailed = "REPORT_EMAIL_FAILED";
 
+    /// <summary>A parent account calling something only an athlete or the coach may.</summary>
+    public const string ParentNotAllowed = "PARENT_NOT_ALLOWED";
+
+    /// <summary>A parent acting for a child without saying which child (the X-Athlete-Id header).</summary>
+    public const string AthleteRequired = "ATHLETE_REQUIRED";
+
+    /// <summary>The parent link does not exist, or belongs to another coach's athlete.</summary>
+    public const string ParentNotFound = "PARENT_NOT_FOUND";
+
+    /// <summary>The email already has an account that is not a parent's, so it cannot become one.</summary>
+    public const string EmailNotAParent = "EMAIL_NOT_A_PARENT";
+
+    /// <summary>A follow-up request that does not exist, or belongs to another coach or child.</summary>
+    public const string FollowUpRequestNotFound = "FOLLOW_UP_REQUEST_NOT_FOUND";
+
+    /// <summary>A follow-up request has already been answered or cancelled.</summary>
+    public const string FollowUpRequestNotPending = "FOLLOW_UP_REQUEST_NOT_PENDING";
+
+    /// <summary>A follow-up call is asked for the same day, or for a day in the past.</summary>
+    public const string FollowUpTooSoon = "FOLLOW_UP_TOO_SOON";
+
+    /// <summary>The child already has a pending or accepted follow-up call that month.</summary>
+    public const string FollowUpMonthTaken = "FOLLOW_UP_MONTH_TAKEN";
+
+    /// <summary>Only a parent can ask for a follow-up call.</summary>
+    public const string ParentOnly = "PARENT_ONLY";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
@@ -116,6 +143,7 @@ public static class ApiErrorCodes
         InvitationInvalid, InvitationExpired, InvitationUsed, InvitationRevoked, InvitationEmailFailed,
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
         ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed,
-        AnnouncementNotFound
+        AnnouncementNotFound, ParentNotAllowed, AthleteRequired, ParentNotFound, EmailNotAParent,
+        FollowUpRequestNotFound, FollowUpRequestNotPending, FollowUpTooSoon, FollowUpMonthTaken, ParentOnly
     ];
 }

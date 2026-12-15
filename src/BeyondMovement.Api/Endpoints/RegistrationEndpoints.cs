@@ -1,3 +1,6 @@
+using BeyondMovement.SharedKernel;
+using BeyondMovement.Modules.Identity.Domain;
+using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Api.Authentication;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Athletes.Features;
@@ -28,6 +31,7 @@ public static class RegistrationEndpoints
             RegisterHandler registerHandler,
             CreateProfileHandler profileHandler,
             AppDbContext db,
+            IClock clock,
             HttpContext http,
             CancellationToken ct) =>
         {
@@ -53,7 +57,29 @@ public static class RegistrationEndpoints
                 return result.Error!.ToProblem(http);
             }
 
-            await profileHandler.HandleAsync(result.Value.UserId, result.Value.CoachId, ct);
+            if (result.Value.ParentOfAthleteProfileId is { } childId)
+            {
+                // A parent: linked to the child they were invited for, and to any other child the
+                // coach invited this same address for meanwhile (one code is enough). No athlete
+                // profile - a parent has none.
+                var now = clock.UtcNow;
+                var parent = await db.Users.SingleAsync(x => x.Id == result.Value.UserId, ct);
+                var others = await db.Invitations
+                    .Where(x => x.Email == parent.Email && x.CoachId == result.Value.CoachId
+                        && x.Role == UserRole.Parent && x.Status == InvitationStatus.Pending && x.AthleteProfileId != null)
+                    .ToListAsync(ct);
+                var children = others.Select(x => x.AthleteProfileId!.Value).Append(childId).Distinct().ToList();
+                var existing = await db.AthleteProfiles.Where(x => children.Contains(x.Id) && x.CoachId == result.Value.CoachId)
+                    .Select(x => x.Id).ToListAsync(ct);
+                foreach (var athleteProfileId in existing)
+                    db.ParentLinks.Add(ParentLink.Create(result.Value.CoachId, parent.Id, athleteProfileId, now));
+                foreach (var other in others) other.Redeem(now);
+                await db.SaveChangesAsync(ct);
+            }
+            else
+            {
+                await profileHandler.HandleAsync(result.Value.UserId, result.Value.CoachId, ct);
+            }
 
             await transaction.CommitAsync(ct);
 

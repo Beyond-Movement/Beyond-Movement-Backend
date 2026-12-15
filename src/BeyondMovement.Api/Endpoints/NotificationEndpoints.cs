@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using System.Security.Claims;
 using BeyondMovement.Api.Chat;
 using BeyondMovement.Infrastructure.Push;
@@ -21,7 +22,7 @@ public static class NotificationEndpoints
 
     public static IEndpointRouteBuilder MapNotificationEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/notifications").WithTags("Notifications").RequireAuthorization();
+        var group = app.MapGroup("/api/v1/notifications").WithTags("Notifications").RequireAuthorization().ParentAllowed();
 
         group.MapGet(string.Empty, List)
             .WithName("ListNotifications")
@@ -100,6 +101,7 @@ public static class NotificationEndpoints
         app.MapGet("/api/v1/me/badges", Badges)
             .WithTags("Notifications")
             .RequireAuthorization()
+            .ParentAllowed()
             .WithName("GetBadgeCounts")
             .WithSummary("Unread notifications and unread chat messages, in one read.")
             .WithDescription(
@@ -182,10 +184,17 @@ public static class NotificationEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Badges(ChatService chat, ClaimsPrincipal principal, CancellationToken ct) =>
-        principal.TryGetChatCaller(out var caller)
+    private static async Task<IResult> Badges(
+        ChatService chat, NotificationInbox inbox, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        // A parent has no chat: only their own unread notifications.
+        if (principal.IsParent() && principal.TryGetUserId(out var parentId))
+            return Results.Ok(new BadgeCountsResponse(await inbox.UnreadCountAsync(parentId, ct), 0));
+
+        return principal.TryGetChatCaller(out var caller)
             ? Results.Ok(await chat.BadgesAsync(caller, ct))
             : Results.Unauthorized();
+    }
 }
 
 public sealed record NotificationCountResponse(int Updated);

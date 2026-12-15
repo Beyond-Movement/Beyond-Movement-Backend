@@ -138,6 +138,34 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.ToTable("AthleteProfiles", (string)null);
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.ParentLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AthleteProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ParentUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AthleteProfileId");
+
+                    b.HasIndex("ParentUserId", "AthleteProfileId")
+                        .IsUnique();
+
+                    b.ToTable("ParentLinks", (string)null);
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.Quote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -776,6 +804,9 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AthleteProfileId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CoachId")
                         .HasColumnType("uuid");
 
@@ -810,6 +841,13 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.Property<DateTime?>("RevokedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Athlete");
+
                     b.Property<int>("SendCount")
                         .HasColumnType("integer");
 
@@ -822,6 +860,8 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AthleteProfileId");
 
                     b.HasIndex("CodeHash")
                         .IsUnique();
@@ -1541,6 +1581,73 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.ToTable("CalendlyWebhookEvents", (string)null);
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.FollowUpRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AthleteProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("RequestedStartUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_FollowUpRequests_OneRequestPerSession")
+                        .HasFilter("\"SessionId\" IS NOT NULL");
+
+                    b.HasIndex("AthleteProfileId", "RequestedStartUtc");
+
+                    b.HasIndex("CoachId", "Status", "RequestedStartUtc");
+
+                    b.ToTable("FollowUpRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FollowUpRequests_AcceptedHasSession", "(\"Status\" = 'Accepted' AND \"SessionId\" IS NOT NULL) OR (\"Status\" <> 'Accepted' AND \"SessionId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_FollowUpRequests_ResolvedConsistency", "(\"Status\" = 'Pending' AND \"ResolvedAtUtc\" IS NULL AND \"ResolvedByUserId\" IS NULL) OR (\"Status\" <> 'Pending' AND \"ResolvedAtUtc\" IS NOT NULL AND \"ResolvedByUserId\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.ObservationRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1919,6 +2026,15 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.ParentLink", b =>
+                {
+                    b.HasOne("BeyondMovement.Modules.Athletes.Domain.AthleteProfile", null)
+                        .WithMany()
+                        .HasForeignKey("AthleteProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Chat.Domain.ChatAttachment", b =>
                 {
                     b.HasOne("BeyondMovement.Modules.Chat.Domain.Conversation", null)
@@ -2086,6 +2202,20 @@ namespace BeyondMovement.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("SessionId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.FollowUpRequest", b =>
+                {
+                    b.HasOne("BeyondMovement.Modules.Athletes.Domain.AthleteProfile", null)
+                        .WithMany()
+                        .HasForeignKey("AthleteProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BeyondMovement.Modules.Scheduling.Domain.Session", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.ObservationRequest", b =>

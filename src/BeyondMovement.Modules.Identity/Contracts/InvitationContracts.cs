@@ -23,7 +23,8 @@ public sealed record ValidateInvitationResponse(
     string Email,
     DateTime ExpiresAtUtc,
     string RegistrationToken,
-    int RegistrationTokenExpiresInSeconds);
+    int RegistrationTokenExpiresInSeconds,
+    UserRole Role = UserRole.Athlete);
 
 /// <summary>
 /// Create Account. Supply exactly one of <paramref name="Password"/> or

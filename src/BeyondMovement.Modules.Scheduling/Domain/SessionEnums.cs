@@ -1,6 +1,10 @@
 namespace BeyondMovement.Modules.Scheduling.Domain;
 
-public enum DeliveryType { Online, FaceToFace, Observation }
+/// <summary>
+/// <see cref="FollowUpCall"/>: a parent's monthly call with the coach, about their child. Online,
+/// never takes a session from a package, and shown to the parent and the coach only.
+/// </summary>
+public enum DeliveryType { Online, FaceToFace, Observation, FollowUpCall }
 /// <summary>
 /// Stored as a string, so the order here is presentation only and adding a value is not a
 /// migration hazard. All four the specification requires (architecture C-03): No-show is
@@ -20,6 +24,9 @@ public enum SchedulingChangeType { Booked, Cancelled, Rescheduled }
 /// </para>
 /// </summary>
 public enum ObservationRequestStatus { Pending, Accepted, Declined, Cancelled }
+
+/// <summary>A parent's follow-up call request, as the coach's tabs show it.</summary>
+public enum FollowUpRequestStatus { Pending, Accepted, Declined, Cancelled }
 
 /// <summary>What kind of observation: at the athlete's match, or watched online.</summary>
 public enum ObservationKind { Match, Online }

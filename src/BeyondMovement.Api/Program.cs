@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 ﻿using BeyondMovement.Api.Quotes;
 using BeyondMovement.Api.Reports;
 using BeyondMovement.Api.Attendance;
@@ -178,6 +179,7 @@ builder.Services.AddScoped<AdminProfileHandler>();
 builder.Services.AddScoped<CreateInvitationHandler>();
 builder.Services.AddScoped<ValidateInvitationHandler>();
 builder.Services.AddScoped<ManageInvitationsHandler>();
+builder.Services.AddScoped<InviteParentHandler>();
 builder.Services.AddScoped<RegisterHandler>();
 builder.Services.AddSingleton<IRegistrationTokenService, RegistrationTokenService>();
 
@@ -382,6 +384,7 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", p => p.RequireRole(nameof(UserRole.Admin)));
     options.AddPolicy("AthleteOnly", p => p.RequireRole(nameof(UserRole.Athlete)));
+    options.AddPolicy("ParentOnly", p => p.RequireRole(nameof(UserRole.Parent)));
 
     // Deny by default — an endpoint must opt out with .AllowAnonymous().
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
@@ -499,6 +502,11 @@ app.UseStaticFiles();
 app.UseRateLimiter();
 
 app.UseAuthentication();
+
+// Between the two: a parent's request is refused unless the endpoint lets parents in, or carried
+// on as their child, before the endpoint's own policy is checked.
+app.UseMiddleware<ParentAccessMiddleware>();
+
 app.UseAuthorization();
 
 // After authorization, so it only ever runs for a request that got that far.
@@ -515,6 +523,8 @@ app.MapAthleteProfileEndpoints();
 app.MapSportEndpoints();
 app.MapQuoteEndpoints();
 app.MapAnnouncementEndpoints();
+app.MapParentEndpoints();
+app.MapFollowUpEndpoints();
 app.MapReportEndpoints();
 app.MapAthleteEndpoints();
 app.MapPackageOptionEndpoints();

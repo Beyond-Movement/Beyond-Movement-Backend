@@ -21,6 +21,12 @@ public sealed class Invitation
     public InvitationStatus Status { get; private set; } = InvitationStatus.Pending;
 
     public Guid CoachId { get; private set; }
+
+    /// <summary>The account the code creates: an athlete (the usual), or a parent.</summary>
+    public UserRole Role { get; private set; } = UserRole.Athlete;
+
+    /// <summary>For a parent invitation, the athlete they become a parent of. Null otherwise.</summary>
+    public Guid? AthleteProfileId { get; private set; }
     public Guid CreatedByUserId { get; private set; }
 
     public DateTime ExpiresAtUtc { get; private set; }
@@ -49,6 +55,17 @@ public sealed class Invitation
             LastSentAtUtc = nowUtc,
             SendCount = 1
         };
+
+    /// <summary>An invitation for a parent of <paramref name="athleteProfileId"/>.</summary>
+    public static Invitation CreateForParent(
+        string email, string codeHash, Guid coachId, Guid createdByUserId, Guid athleteProfileId,
+        DateTime nowUtc, int lifetimeDays = DefaultLifetimeDays)
+    {
+        var invitation = Create(email, codeHash, coachId, createdByUserId, nowUtc, lifetimeDays);
+        invitation.Role = UserRole.Parent;
+        invitation.AthleteProfileId = athleteProfileId;
+        return invitation;
+    }
 
     public bool IsExpired(DateTime nowUtc) => ExpiresAtUtc <= nowUtc;
 
