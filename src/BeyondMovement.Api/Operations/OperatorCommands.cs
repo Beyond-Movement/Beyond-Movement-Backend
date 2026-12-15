@@ -29,9 +29,17 @@ public static class OperatorCommands
     /// <summary>Prints a fresh VAPID key pair for Web Push. Touches nothing.</summary>
     public const string VapidKeys = "vapid-keys";
 
+    /// <summary>Lists what <see cref="ResetTestData"/> would delete and keep. Changes nothing.</summary>
+    public const string ResetTestDataDryRun = "reset-test-data-dry-run";
+
+    /// <summary>Deletes the testing data; see <see cref="TestDataReset"/>. Needs two settings to run.</summary>
+    public const string ResetTestData = "reset-test-data";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
-        args is [var only] && only is Migrate or SeedAdmin or VapidKeys ? only : null;
+        args is [var only] && only is Migrate or SeedAdmin or VapidKeys or ResetTestDataDryRun or ResetTestData
+            ? only
+            : null;
 
     /// <returns>The process exit code: 0 on success, non-zero on failure.</returns>
     public static async Task<int> RunAsync(
@@ -45,6 +53,8 @@ public static class OperatorCommands
                 Migrate => await MigrateAsync(services, logger, ct),
                 SeedAdmin => await SeedAdminAsync(services, logger, ct),
                 VapidKeys => PrintVapidKeys(),
+                ResetTestDataDryRun => await TestDataReset.RunAsync(services, logger, apply: false, ct),
+                ResetTestData => await TestDataReset.RunAsync(services, logger, apply: true, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }
