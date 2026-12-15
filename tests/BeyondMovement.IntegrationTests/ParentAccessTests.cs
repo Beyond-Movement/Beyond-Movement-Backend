@@ -263,9 +263,10 @@ public sealed class ParentAccessTests(ParentApiFactory factory) : IClassFixture<
         var child = await ProfileIdAsync(childUserId);
         var (parent, _) = await NewParentAsync(admin, childUserId);
 
-        // Never the same day.
+        // Never the same day. "Now" is today in the coach's zone at any hour; "in 30 minutes" is
+        // tomorrow there in the last half hour before her midnight.
         var sameDay = await parent.SendAsync(AsChild(HttpMethod.Post, "/api/v1/me/follow-up-requests", child,
-            new { requestedStartUtc = DateTime.UtcNow.AddMinutes(30) }));
+            new { requestedStartUtc = DateTime.UtcNow }));
         Assert.Equal(HttpStatusCode.BadRequest, sameDay.StatusCode);
         Assert.Equal("FOLLOW_UP_TOO_SOON", await CodeOf(sameDay));
 

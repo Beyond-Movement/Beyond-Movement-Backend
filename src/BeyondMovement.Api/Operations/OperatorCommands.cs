@@ -35,9 +35,16 @@ public static class OperatorCommands
     /// <summary>Deletes the testing data; see <see cref="TestDataReset"/>. Needs two settings to run.</summary>
     public const string ResetTestData = "reset-test-data";
 
+    /// <summary>Lists what <see cref="ImportHistory"/> would bring in. Changes nothing.</summary>
+    public const string ImportHistoryDryRun = "import-history-dry-run";
+
+    /// <summary>Imports athletes' records from before the app, as history only; see <see cref="HistoryImport"/>.</summary>
+    public const string ImportHistory = "import-history";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
         args is [var only] && only is Migrate or SeedAdmin or VapidKeys or ResetTestDataDryRun or ResetTestData
+                or ImportHistoryDryRun or ImportHistory
             ? only
             : null;
 
@@ -55,6 +62,8 @@ public static class OperatorCommands
                 VapidKeys => PrintVapidKeys(),
                 ResetTestDataDryRun => await TestDataReset.RunAsync(services, logger, apply: false, ct),
                 ResetTestData => await TestDataReset.RunAsync(services, logger, apply: true, ct),
+                ImportHistoryDryRun => await HistoryImport.RunAsync(services, logger, apply: false, ct),
+                ImportHistory => await HistoryImport.RunAsync(services, logger, apply: true, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }

@@ -49,6 +49,7 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         // 0 or 1, and never more than that even if application code goes wrong.
         b.Property(x => x.ConsumedSessionCount).IsRequired();
         b.Property(x => x.Version).IsRowVersion();
+        b.Property(x => x.Imported).HasDefaultValue(false);
         b.HasIndex(x => x.CalendlyEventUri).IsUnique();
         b.HasIndex(x => x.CalendlyInviteeUri).IsUnique();
         b.HasIndex(x => new { x.CoachId, x.ScheduledStartUtc, x.Status });
