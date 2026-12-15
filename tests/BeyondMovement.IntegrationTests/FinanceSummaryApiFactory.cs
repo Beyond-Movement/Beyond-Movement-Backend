@@ -28,7 +28,7 @@ namespace BeyondMovement.IntegrationTests;
 /// the application produces, and only the timestamps are then moved.
 /// </para>
 /// </summary>
-public sealed class FinanceSummaryApiFactory : ApiFactory
+public class FinanceSummaryApiFactory : ApiFactory
 {
     /// <summary>Thursday 12 March 2026, 12:00 UTC. Cairo is UTC+2 on this date.</summary>
     public static readonly DateTime Now = new(2026, 3, 12, 12, 0, 0, DateTimeKind.Utc);
