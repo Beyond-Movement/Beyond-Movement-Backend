@@ -676,6 +676,22 @@ namespace BeyondMovement.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Finance.Domain.OpeningBalance", b =>
+                {
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("CoachId");
+
+                    b.ToTable("OpeningBalances", (string)null);
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Finance.Domain.PackagePurchase", b =>
                 {
                     b.Property<Guid>("Id")

@@ -8455,6 +8455,10 @@ components:
         pendingCount:
           type: integer
           format: int32
+        openingBalanceMinor:
+          type: integer
+          format: int64
+          default: 0
     FollowUpRequestResponse:
       required:
       - id
