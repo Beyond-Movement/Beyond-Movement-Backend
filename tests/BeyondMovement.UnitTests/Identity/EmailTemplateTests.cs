@@ -229,4 +229,19 @@ public class EmailTemplateTests
         foreach (var claim in new[] { "check-in", "routine", "Unsubscribe" })
             Assert.DoesNotContain(claim, message.HtmlBody, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void The_athletes_invitation_keeps_its_wording_and_a_parents_names_the_child()
+    {
+        var athlete = EmailTemplates.Invitation("a@example.com", "ABCDE-FGHIJ", new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal("Welcome to Beyond Movement", athlete.Subject);
+        Assert.Contains("<strong>Beyond Movement</strong> is all that happens beyond the court", athlete.HtmlBody);
+        Assert.Contains("Your mental journey starts here.", athlete.HtmlBody);
+        Assert.DoesNotContain("parent", athlete.HtmlBody, StringComparison.OrdinalIgnoreCase);
+
+        var parent = EmailTemplates.Invitation("p@example.com", "ABCDE-FGHIJ", new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc),
+            parentOf: "Zeina");
+        Assert.Equal("You're invited to Beyond Movement as Zeina's parent", parent.Subject);
+        Assert.Contains("You've been added as Zeina's parent.", parent.TextBody);
+    }
 }

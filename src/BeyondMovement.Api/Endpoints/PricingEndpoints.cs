@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using System.Security.Claims;
 using BeyondMovement.Api.Packages;
 using BeyondMovement.Modules.Athletes.Features;
@@ -267,6 +268,7 @@ public static class PricingEndpoints
             return Results.Ok(await reader.ForAthleteAsync(userId, ct));
         })
         .RequireAuthorization("AthleteOnly")
+        .ParentActsForAthlete()
         .WithTags("Pricing")
         .WithName("AthleteCatalogue")
         .WithSummary("The packages this athlete can buy, at their price.")

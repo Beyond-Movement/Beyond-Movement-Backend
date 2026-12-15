@@ -20,7 +20,19 @@ public enum NotificationType
     ObservationAccepted,
     ObservationDeclined,
     Announcement,
-    WeeklyBookingReminder
+    WeeklyBookingReminder,
+
+    /// <summary>To a parent: the coach linked them to another child.</summary>
+    ParentLinked,
+
+    /// <summary>To the coach: a parent asked for a follow-up call.</summary>
+    FollowUpRequested,
+
+    /// <summary>To the parent: the coach accepted their follow-up call.</summary>
+    FollowUpAccepted,
+
+    /// <summary>To the parent: the coach declined their follow-up call.</summary>
+    FollowUpDeclined
 }
 
 /// <summary>

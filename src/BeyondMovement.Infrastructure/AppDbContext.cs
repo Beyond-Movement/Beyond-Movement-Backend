@@ -32,6 +32,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Sport> Sports => Set<Sport>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
+    public DbSet<ParentLink> ParentLinks => Set<ParentLink>();
 
     // Packages module
     public DbSet<PackageOption> PackageOptions => Set<PackageOption>();
@@ -49,6 +50,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SessionNote> SessionNotes => Set<SessionNote>();
     public DbSet<SessionNoteAttachment> SessionNoteAttachments => Set<SessionNoteAttachment>();
     public DbSet<ObservationRequest> ObservationRequests => Set<ObservationRequest>();
+    public DbSet<FollowUpRequest> FollowUpRequests => Set<FollowUpRequest>();
     public DbSet<CalendlyWebhookEvent> CalendlyWebhookEvents => Set<CalendlyWebhookEvent>();
     public DbSet<BookingOperation> BookingOperations => Set<BookingOperation>();
     public DbSet<SchedulingChange> SchedulingChanges => Set<SchedulingChange>();
@@ -109,6 +111,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         modelBuilder.Entity<ObservationRequest>().HasOne<AthleteProfile>().WithMany()
             .HasForeignKey(x => x.AthleteProfileId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ObservationRequest>().HasOne<Session>().WithMany()
+            .HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Restrict);
+
+        // A follow-up request, the same way and for the same reasons.
+        modelBuilder.Entity<FollowUpRequest>().HasOne<AthleteProfile>().WithMany()
+            .HasForeignKey(x => x.AthleteProfileId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<FollowUpRequest>().HasOne<Session>().WithMany()
             .HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Restrict);
 
         // A purchase spans three modules' tables and may name none of them from inside Finance,

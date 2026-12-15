@@ -1,4 +1,4 @@
-﻿# API contract changelog
+# API contract changelog
 
 Every change to a request or response shape is a breaking change for the Flutter app.
 Record it here, regenerate `openapi.yaml`, and tell the mobile developer.
@@ -6,6 +6,56 @@ Record it here, regenerate `openapi.yaml`, and tell the mobile developer.
 To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML.
 
 ---
+
+## Parent accounts and monthly follow-up calls
+
+**Added.** Role `Parent` (`user.role` in auth responses). A parent has their own login, is linked to
+one or more athletes (and an athlete may have several parents), and acts **for one child at a
+time**: send the child's athlete profile id in the **`X-Athlete-Id`** header. With it, a parent may
+call (as that child, with every athlete rule applying):
+`GET /scheduling/session-types`, `GET /scheduling/session-types/{id}/availability`,
+`POST /scheduling/bookings`, everything under `/sessions` (list, upcoming, detail, cancel,
+reschedule, calendar and meeting links), `/me/observation-requests/**`, `/me/purchases/**`,
+`GET /payments/instapay-instructions`, `GET /catalogue`, `GET /me/packages`, `GET /me/package`,
+`GET /me/packages/{id}/sessions`, `GET /me/announcements`, `/me/follow-up-requests/**`.
+Without the header: 400 `ATHLETE_REQUIRED`; a child they are not linked to: 404 `ATHLETE_NOT_FOUND`.
+As themselves (no header): `/auth/**`, `/notifications/**`, `GET /me/badges` (`unreadMessages`
+always 0), `GET /parent/children`, `GET|PUT /parent/me`. **Every other endpoint** (chat, session
+notes / tasks, the athlete profile, quotes, attendance, every coach endpoint) is 403
+`PARENT_NOT_ALLOWED`.
+
+**Added.** Parents on an athlete (Admin): `GET /athletes/{athleteId}/parents` (`Linked` then
+`Invited`), `POST /athletes/{athleteId}/parents { email }` (invites by email, or links an existing
+parent account at once; 409 `EMAIL_NOT_A_PARENT` for an athlete's or the coach's address),
+`DELETE /athletes/{athleteId}/parents/{parentUserId}`, `DELETE
+/athletes/{athleteId}/parents/invitations/{invitationId}`. `GET /invitations` lists athletes'
+invitations only. `GET /invitations/validate` returns `role` (`Athlete` or `Parent`); a parent
+registers through the same `/auth/register`, then completes their profile with `PUT /parent/me {
+fullName, phone? }`.
+
+**Added.** Monthly follow-up calls. Parent (as the child): `POST /me/follow-up-requests {
+requestedStartUtc, note? }` - 30 minutes, online, free; from tomorrow on (400
+`FOLLOW_UP_TOO_SOON`); one pending or accepted per child per calendar month (409
+`FOLLOW_UP_MONTH_TAKEN`); an athlete is 403 `PARENT_ONLY`. `GET /me/follow-up-requests`, `POST
+/me/follow-up-requests/{id}/cancel`. Admin: `GET /follow-up-requests?status=Pending|Accepted|Declined|Cancelled`,
+`GET /follow-up-requests/{id}`, `POST /follow-up-requests/{id}/accept { startUtc? }` (makes a
+session), `POST /follow-up-requests/{id}/decline`. Responses: `{ id, athleteId, athleteName,
+parentUserId, parentName, requestedStartUtc, durationMinutes, note, status, sessionId,
+createdAtUtc, resolvedAtUtc }`.
+
+**Added.** `SessionResponse.bookedByParentName`: the parent who booked the session for the athlete,
+or null (booked by the athlete, the coach, or in Calendly directly). On every session read.
+
+**Added.** `DeliveryType` `FollowUpCall`: never consumes a package session, and is left out of the
+athlete's own session lists (a parent acting for the child sees it). `SchedulingActor` `Parent`.
+
+**Added.** Notification types `ParentLinked`, `FollowUpRequested` (coach), `FollowUpAccepted`,
+`FollowUpDeclined` (parent). Parents also receive a copy of their child's `SessionBooked`,
+`SessionRescheduled`, `SessionCancelled`, `SessionReminder`, `OneSessionRemaining`,
+`PackageDepleted`, `PaymentConfirmed`, `PaymentReminder`, `ObservationAccepted`,
+`ObservationDeclined` and `Announcement`, the body prefixed with the child's name and the link
+rewritten from `/athlete/...` to `/parent/...?athlete={athleteId}` (`/parent?athlete={id}` for
+Home). Never chat.
 
 ## Weeks run Sunday to Saturday; weekly booking reminder on Saturday
 

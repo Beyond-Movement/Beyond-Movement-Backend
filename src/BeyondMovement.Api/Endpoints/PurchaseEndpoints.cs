@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using BeyondMovement.Api.Notifications;
 using System.Security.Claims;
 using BeyondMovement.Api.Finance;
@@ -39,6 +40,7 @@ public static class PurchaseEndpoints
     public static IEndpointRouteBuilder MapPurchaseEndpoints(this IEndpointRouteBuilder app)
     {
         var mine = app.MapGroup("/api/v1/me/purchases")
+            .ParentActsForAthlete()
             .WithTags("Purchases")
             .RequireAuthorization("AthleteOnly");
 
@@ -176,6 +178,7 @@ public static class PurchaseEndpoints
         // Both roles: the athlete needs somewhere to pay, and the Admin needs to see what the
         // athlete is being shown when they are asked about it.
         app.MapGet("/api/v1/payments/instapay-instructions", Instructions)
+            .ParentActsForAthlete()
             .WithTags("Purchases")
             .RequireAuthorization()
             .WithName("GetInstaPayInstructions")

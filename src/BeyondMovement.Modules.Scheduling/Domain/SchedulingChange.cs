@@ -6,7 +6,10 @@ public enum SchedulingActor
     /// <summary>Not knowable: found by reconciliation, or recorded before this was tracked.</summary>
     Unknown,
     Athlete,
-    Coach
+    Coach,
+
+    /// <summary>A parent, acting for their child.</summary>
+    Parent
 }
 
 public sealed class SchedulingChange

@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using System.Security.Claims;
 using BeyondMovement.Api.Authentication;
 using BeyondMovement.Modules.Identity;
@@ -24,7 +25,9 @@ public static class AuthEndpoints
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/auth").WithTags("Authentication");
+        // A parent signs in, out and changes their password like anyone; the Admin-only routes here stay
+        // Admin-only through their own policy.
+        var group = app.MapGroup("/api/v1/auth").WithTags("Authentication").ParentAllowed();
 
         MapLogin(group);
         MapGoogleSignIn(group);

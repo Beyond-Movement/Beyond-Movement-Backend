@@ -30,10 +30,10 @@ public static class TestDataReset
     public static readonly IReadOnlyList<string> WipedTables =
     [
         "ChatMessages", "ChatAttachments", "Conversations",
-        "ObservationRequests", "SessionNoteAttachments", "SessionNotes", "SchedulingChanges",
+        "ObservationRequests", "FollowUpRequests", "SessionNoteAttachments", "SessionNotes", "SchedulingChanges",
         "SchedulingBookingOperations", "Sessions",
         "PackagePurchaseFeatures", "PackagePurchases", "PurchasedPackages", "AthletePackagePrices",
-        "AthleteProfiles", "Invitations", "Expenses", "Announcements", "Notifications",
+        "ParentLinks", "AthleteProfiles", "Invitations", "Expenses", "Announcements", "Notifications",
         "CalendlyWebhookEvents", "CalendlyUnmatchedBookings", "CalendlyReconciliationRuns",
         "AuditLogs", "PasswordResetTokens",
     ];

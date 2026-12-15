@@ -32,16 +32,28 @@ public static class EmailTemplates
         string code,
         DateTime expiresAtUtc,
         bool isResend = false,
-        EmailBranding? branding = null)
+        EmailBranding? branding = null,
+        string? parentOf = null)
     {
         branding ??= EmailBranding.None;
 
+        // A parent's invitation: the same email, worded for the parent of parentOf.
         var subject = isResend
             ? "Your new Beyond Movement invitation code"
-            : "Welcome to Beyond Movement";
+            : parentOf is null ? "Welcome to Beyond Movement" : $"You're invited to Beyond Movement as {parentOf}'s parent";
         var preheader = isResend
             ? "Your new invitation code is inside. Any earlier code no longer works."
-            : "Your mental journey starts here. Your invitation code is inside.";
+            : parentOf is null
+                ? "Your mental journey starts here. Your invitation code is inside."
+                : $"Book {parentOf}'s sessions and follow their journey. Your invitation code is inside.";
+        var introText = parentOf is null
+            ? "The person, the mind: everything beyond the physical that makes an athlete whole. Beyond Movement is all that happens beyond the court, beyond any form of movement."
+            : $"You've been added as {parentOf}'s parent. With your own account you can book {parentOf}'s sessions, request observations and your monthly follow-up call, and pay for packages.";
+        // The athlete's wording exactly as it was, bold brand name and all.
+        var introHtml = parentOf is null
+            ? "The person, the mind: everything beyond the physical that makes an athlete whole. <strong>Beyond Movement</strong> is all that happens beyond the court, beyond any form of movement."
+            : Encode(introText);
+        var closingText = parentOf is null ? "Your mental journey starts here." : $"Let's support {parentOf}'s journey together.";
         var expiry = expiresAtUtc.ToString("d MMMM yyyy");
 
         // The app is a website now: with its address configured the first step and the button
@@ -136,8 +148,8 @@ public static class EmailTemplates
               <tr><td class="pad" style="padding:40px 44px 0;">
                 <h1 class="heading h1" style="margin:0;font-family:{{HeadingFont}};font-weight:800;font-size:36px;line-height:1.15;color:{{InviteBlue}};">Welcome to the team &#128155;</h1>
                 {{resendNote}}
-                <p class="body" style="margin:18px 0 0;font-family:{{BodyFont}};font-weight:500;font-size:17px;line-height:1.65;color:{{InviteBlue}};">The person, the mind: everything beyond the physical that makes an athlete whole. <strong>Beyond Movement</strong> is all that happens beyond the court, beyond any form of movement.</p>
-                <p class="heading" style="margin:18px 0 0;font-family:{{HeadingFont}};font-weight:800;font-size:24px;line-height:1.2;color:{{InviteBlue}};">Your mental journey starts here.</p>
+                <p class="body" style="margin:18px 0 0;font-family:{{BodyFont}};font-weight:500;font-size:17px;line-height:1.65;color:{{InviteBlue}};">{{introHtml}}</p>
+                <p class="heading" style="margin:18px 0 0;font-family:{{HeadingFont}};font-weight:800;font-size:24px;line-height:1.2;color:{{InviteBlue}};">{{Encode(closingText)}}</p>
               </td></tr>
 
               <tr><td class="pad" style="padding:30px 44px 0;">
@@ -188,9 +200,9 @@ public static class EmailTemplates
 
             Welcome to the team!
             {(isResend ? "\nHere is your new code. Any code you received earlier no longer works.\n" : string.Empty)}
-            The person, the mind: everything beyond the physical that makes an athlete whole. Beyond Movement is all that happens beyond the court, beyond any form of movement.
+            {introText}
 
-            Your mental journey starts here.
+            {closingText}
 
             Your invitation code: {code}
             Works once. Expires {expiry}.
