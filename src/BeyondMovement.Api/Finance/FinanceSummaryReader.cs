@@ -35,9 +35,14 @@ namespace BeyondMovement.Api.Finance;
 /// date it was typed in, so a receipt entered late still lands in the month it belongs to.
 /// </param>
 /// <param name="NetMinor">
-/// <see cref="IncomeMinor"/> minus <see cref="ExpensesMinor"/>. <b>Signed, and legitimately
+/// <see cref="IncomeMinor"/> minus <see cref="ExpensesMinor"/>, plus <see cref="OpeningBalanceMinor"/>
+/// for AllTime. <b>Signed, and legitimately
 /// negative</b> in a month the coach spent more than they took. Sent rather than left to the
 /// client so one subtraction is done in one place.
+/// </param>
+/// <param name="OpeningBalanceMinor">
+/// What the coach had before the app, in the <b>AllTime</b> figures only (0 in every other
+/// period). Already included in <see cref="NetMinor"/> for AllTime; shown on its own line too.
 /// </param>
 /// <param name="PendingMinor">
 /// <b>Outstanding, not income.</b> The sum of purchases still awaiting the coach's confirmation —
@@ -61,7 +66,8 @@ public sealed record FinanceSummaryResponse(
     int IncomeCount,
     int ExpenseCount,
     long PendingMinor,
-    int PendingCount);
+    int PendingCount,
+    long OpeningBalanceMinor = 0);
 
 /// <summary>
 /// The Finance screen's read model.
@@ -106,6 +112,12 @@ public sealed class FinanceSummaryReader(AppDbContext db, IClock clock)
         var expenses = await ReadExpensesAsync(coachId, window, zone, ct);
         var pending = await ReadPendingAsync(coachId, window, ct);
 
+        // Before the app: the All Time balance starts from it; a week, month or year does not.
+        var opening = period == DashboardPeriod.AllTime
+            ? await db.OpeningBalances.AsNoTracking().Where(x => x.CoachId == coachId)
+                .Select(x => x.AmountMinor).SingleOrDefaultAsync(ct)
+            : 0L;
+
         return new FinanceSummaryResponse(
             period,
             zone.Id,
@@ -115,11 +127,12 @@ public sealed class FinanceSummaryReader(AppDbContext db, IClock clock)
             income.Minor,
             expenses.Minor,
             // Signed on purpose. A month that cost more than it earned is a real answer.
-            income.Minor - expenses.Minor,
+            income.Minor - expenses.Minor + opening,
             income.Count,
             expenses.Count,
             pending.Minor,
-            pending.Count);
+            pending.Count,
+            opening);
     }
 
     /// <summary>

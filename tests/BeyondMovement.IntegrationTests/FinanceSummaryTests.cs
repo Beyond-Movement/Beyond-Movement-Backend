@@ -265,7 +265,7 @@ public sealed class FinanceSummaryTests(FinanceSummaryApiFactory factory)
         Assert.Equal(
             ["period", "timeZone", "fromUtc", "toUtc", "currency",
              "incomeMinor", "expensesMinor", "netMinor",
-             "incomeCount", "expenseCount", "pendingMinor", "pendingCount"],
+             "incomeCount", "expenseCount", "pendingMinor", "pendingCount", "openingBalanceMinor"],
             body.EnumerateObject().Select(p => p.Name).ToArray());
 
         // One currency for the whole response rather than one per figure: the platform bills in

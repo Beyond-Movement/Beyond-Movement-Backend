@@ -135,3 +135,13 @@ public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         // module (CLAUDE.md section 4).
     }
 }
+
+public sealed class OpeningBalanceConfiguration : IEntityTypeConfiguration<OpeningBalance>
+{
+    public void Configure(EntityTypeBuilder<OpeningBalance> b)
+    {
+        b.ToTable("OpeningBalances");
+        b.HasKey(x => x.CoachId);
+        b.Property(x => x.CoachId).ValueGeneratedNever();
+    }
+}
