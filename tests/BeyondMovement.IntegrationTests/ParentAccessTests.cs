@@ -334,4 +334,36 @@ public sealed class ParentAccessTests(ParentApiFactory factory) : IClassFixture<
         Assert.True(await QueryAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == parentId
             && x.Type == NotificationType.FollowUpAccepted)));
     }
+
+    [Fact]
+    public async Task The_coach_sees_which_parent_booked_a_session()
+    {
+        var admin = await AdminAsync();
+        var (childUserId, _) = await factory.NewAthleteAsync();
+        var child = await ProfileIdAsync(childUserId);
+        var (parent, parentEmail) = await NewParentAsync(admin, childUserId);
+        var parentId = await QueryAsync(db => db.Users.Where(x => x.Email == parentEmail).Select(x => x.Id).SingleAsync());
+        var coachId = await QueryAsync(db => db.AthleteProfiles.Where(x => x.Id == child).Select(x => x.CoachId).SingleAsync());
+
+        var start = DateTime.UtcNow.AddDays(4);
+        var byParent = Session.CreateManual(coachId, child, start, start.AddHours(1), DeliveryType.Online, null, DateTime.UtcNow);
+        var byAthlete = Session.CreateManual(coachId, child, start.AddDays(1), start.AddDays(1).AddHours(1), DeliveryType.Online, null, DateTime.UtcNow);
+        await QueryAsync(async db =>
+        {
+            db.Sessions.AddRange(byParent, byAthlete);
+            db.SchedulingChanges.Add(SchedulingChange.Record(byParent.Id, SchedulingChangeType.Booked, "app", DateTime.UtcNow,
+                parentId, SchedulingActor.Parent, viaApp: true));
+            db.SchedulingChanges.Add(SchedulingChange.Record(byAthlete.Id, SchedulingChangeType.Booked, "app", DateTime.UtcNow,
+                childUserId, SchedulingActor.Athlete, viaApp: true));
+            return await db.SaveChangesAsync();
+        });
+
+        var detail = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions/{byParent.Id}");
+        Assert.Equal("Mona Parent", detail.GetProperty("bookedByParentName").GetString());
+
+        var list = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/sessions?athleteProfileId={child}&limit=10");
+        var items = list.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal("Mona Parent", items.Single(x => x.GetProperty("id").GetGuid() == byParent.Id).GetProperty("bookedByParentName").GetString());
+        Assert.Equal(JsonValueKind.Null, items.Single(x => x.GetProperty("id").GetGuid() == byAthlete.Id).GetProperty("bookedByParentName").ValueKind);
+    }
 }

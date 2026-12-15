@@ -10075,6 +10075,10 @@ components:
           oneOf:
           - type: 'null'
           - $ref: '#/components/schemas/ObservationKind'
+        bookedByParentName:
+          type:
+          - 'null'
+          - string
     SessionStatus:
       enum:
       - Scheduled

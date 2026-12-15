@@ -35,11 +35,16 @@ public sealed record RescheduleSessionRequest(DateTime StartUtc, string TimeZone
 /// athlete's cancel and reschedule calls answer 409 CHANGE_WINDOW_CLOSED, so the app hides both
 /// actions. The coach is never bound by it.
 /// </param>
+/// <param name="BookedByParentName">
+/// The parent who booked this session for the athlete, when a parent did. Null when the athlete
+/// booked it themself, the coach did, or it came from Calendly directly.
+/// </param>
 public sealed record SessionResponse(Guid Id, Guid AthleteProfileId, string AthleteName,
     DateTime StartUtc, DateTime EndUtc,
     int DurationMinutes, DeliveryType DeliveryType, SessionStatus Status, string? LocationOrPlatform,
     string? MeetingUrl, string? RescheduleUrl, bool? ObservationDeductsSession,
-    DateTime AthleteChangeDeadlineUtc, string? EventTypeId, ObservationKind? ObservationKind);
+    DateTime AthleteChangeDeadlineUtc, string? EventTypeId, ObservationKind? ObservationKind,
+    string? BookedByParentName = null);
 public sealed record SessionPage(IReadOnlyList<SessionResponse> Items, string? NextCursor);
 
 /// <summary>

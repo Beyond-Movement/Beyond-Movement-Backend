@@ -1,4 +1,4 @@
-﻿# API contract changelog
+# API contract changelog
 
 Every change to a request or response shape is a breaking change for the Flutter app.
 Record it here, regenerate `openapi.yaml`, and tell the mobile developer.
@@ -42,6 +42,9 @@ requestedStartUtc, note? }` - 30 minutes, online, free; from tomorrow on (400
 session), `POST /follow-up-requests/{id}/decline`. Responses: `{ id, athleteId, athleteName,
 parentUserId, parentName, requestedStartUtc, durationMinutes, note, status, sessionId,
 createdAtUtc, resolvedAtUtc }`.
+
+**Added.** `SessionResponse.bookedByParentName`: the parent who booked the session for the athlete,
+or null (booked by the athlete, the coach, or in Calendly directly). On every session read.
 
 **Added.** `DeliveryType` `FollowUpCall`: never consumes a package session, and is left out of the
 athlete's own session lists (a parent acting for the child sees it). `SchedulingActor` `Parent`.

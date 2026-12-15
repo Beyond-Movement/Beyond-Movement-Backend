@@ -421,8 +421,13 @@ public static class SchedulingEndpoints
                           select new { Session = session, AthleteName = user.FullName ?? user.Email })
                          .ToListAsync(ct);
         var next = rows.Count > take ? rows[take - 1].Session.ScheduledStartUtc.ToString("O") : null;
+        var page = rows.Take(take).ToList();
+        var bookedBy = await ParentBookersAsync(page.Select(x => x.Session.Id).ToList(), db, ct);
         return Results.Ok(new SessionPage(
-            rows.Take(take).Select(x => x.Session.ToResponse(x.AthleteName)).ToArray(), next));
+            page.Select(x => x.Session.ToResponse(x.AthleteName) with
+            {
+                BookedByParentName = bookedBy.GetValueOrDefault(x.Session.Id)
+            }).ToArray(), next));
     }
 
     private static Task<IResult> Upcoming(int limit, AppDbContext db, IClock clock, ClaimsPrincipal principal, CancellationToken ct) =>
@@ -434,9 +439,9 @@ public static class SchedulingEndpoints
         var session = await OwnedSession(id, db, principal, ct);
         if (session is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
         var athleteName = await AthleteName(session.AthleteProfileId, db, ct);
-        return athleteName is null
-            ? SchedulingErrors.SessionNotFound.ToProblem(http)
-            : Results.Ok(session.ToResponse(athleteName));
+        if (athleteName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
+        var bookedBy = await ParentBookersAsync([session.Id], db, ct);
+        return Results.Ok(session.ToResponse(athleteName) with { BookedByParentName = bookedBy.GetValueOrDefault(session.Id) });
     }
 
     private static async Task<IResult> Cancel(Guid id, CancelSessionRequest request, SchedulingService service,
@@ -600,6 +605,21 @@ public static class SchedulingEndpoints
          join user in db.Users on profile.UserId equals user.Id
          where profile.Id == athleteProfileId
          select user.FullName ?? user.Email).SingleOrDefaultAsync(ct);
+
+    /// <summary>For each of these sessions a parent booked, that parent's name.</summary>
+    private static async Task<Dictionary<Guid, string>> ParentBookersAsync(
+        IReadOnlyList<Guid> sessionIds, AppDbContext db, CancellationToken ct)
+    {
+        if (sessionIds.Count == 0) return [];
+        var rows = await (
+            from change in db.SchedulingChanges.AsNoTracking()
+            where sessionIds.Contains(change.SessionId) && change.Type == SchedulingChangeType.Booked
+                && change.ChangedBy == SchedulingActor.Parent && change.InitiatedByUserId != null
+            join user in db.Users.AsNoTracking() on change.InitiatedByUserId equals user.Id
+            select new { change.SessionId, Name = user.FullName ?? user.Email })
+            .ToListAsync(ct);
+        return rows.GroupBy(x => x.SessionId).ToDictionary(g => g.Key, g => g.First().Name);
+    }
 
     private static async Task<Session?> OwnedSession(Guid id, AppDbContext db, ClaimsPrincipal principal,
         CancellationToken ct, bool tracked = false)
