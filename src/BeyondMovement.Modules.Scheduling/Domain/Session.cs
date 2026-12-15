@@ -66,6 +66,14 @@ public sealed class Session
     public DateTime UpdatedAtUtc { get; private set; }
     public uint Version { get; private set; }
 
+    /// <summary>
+    /// Brought in from the coach's records from before the app, as history only: it shows on the
+    /// athlete's package, but never counts in the coach's dashboard hours or monthly report.
+    /// </summary>
+    public bool Imported { get; private set; }
+
+    public void MarkImported() => Imported = true;
+
     private Session() { }
 
     public static Session Create(Guid coachId, Guid athleteProfileId, CalendlySessionData data, DateTime nowUtc) => new()
