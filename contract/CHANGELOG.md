@@ -1,4 +1,4 @@
-# API contract changelog
+﻿# API contract changelog
 
 Every change to a request or response shape is a breaking change for the Flutter app.
 Record it here, regenerate `openapi.yaml`, and tell the mobile developer.
@@ -6,6 +6,13 @@ Record it here, regenerate `openapi.yaml`, and tell the mobile developer.
 To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML.
 
 ---
+
+## Opening balance (All Time only)
+
+**Added.** `FinanceSummaryResponse.openingBalanceMinor`: what the coach had before the app. Non-zero
+only for `period=AllTime`, where it is already included in `netMinor` (income - expenses +
+opening balance). Weekly, Monthly and Yearly are unchanged (0). Set by the operator command
+`set-opening-balance`; there is no endpoint to change it.
 
 ## Parent accounts and monthly follow-up calls
 

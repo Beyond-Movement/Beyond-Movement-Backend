@@ -41,10 +41,16 @@ public static class OperatorCommands
     /// <summary>Imports athletes' records from before the app, as history only; see <see cref="HistoryImport"/>.</summary>
     public const string ImportHistory = "import-history";
 
+    /// <summary>Sets Finance's All Time opening balance; see <see cref="CoachTools"/>.</summary>
+    public const string SetOpeningBalance = "set-opening-balance";
+
+    /// <summary>Prints the full email of named accounts. Read-only; see <see cref="CoachTools"/>.</summary>
+    public const string LookupAccounts = "lookup-accounts";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
         args is [var only] && only is Migrate or SeedAdmin or VapidKeys or ResetTestDataDryRun or ResetTestData
-                or ImportHistoryDryRun or ImportHistory
+                or ImportHistoryDryRun or ImportHistory or SetOpeningBalance or LookupAccounts
             ? only
             : null;
 
@@ -64,6 +70,8 @@ public static class OperatorCommands
                 ResetTestData => await TestDataReset.RunAsync(services, logger, apply: true, ct),
                 ImportHistoryDryRun => await HistoryImport.RunAsync(services, logger, apply: false, ct),
                 ImportHistory => await HistoryImport.RunAsync(services, logger, apply: true, ct),
+                SetOpeningBalance => await CoachTools.SetOpeningBalanceAsync(services, logger, ct),
+                LookupAccounts => await CoachTools.LookupAccountsAsync(services, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }

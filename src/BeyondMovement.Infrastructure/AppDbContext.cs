@@ -44,6 +44,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PackagePurchase> PackagePurchases => Set<PackagePurchase>();
     public DbSet<PackagePurchaseFeature> PackagePurchaseFeatures => Set<PackagePurchaseFeature>();
     public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<OpeningBalance> OpeningBalances => Set<OpeningBalance>();
 
     // Scheduling module
     public DbSet<Session> Sessions => Set<Session>();
