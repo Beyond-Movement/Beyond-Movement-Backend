@@ -1895,6 +1895,464 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/athletes/{athleteId}/parents:
+    get:
+      tags:
+      - Parents
+      summary: 'The athlete''s parents: those with an account, then those still invited.'
+      description: athleteId is the athlete's user id, as in every /athletes/{athleteId}
+        route. Linked parents (status Linked, with parentUserId) first, then pending
+        invitations (status Invited, with invitationId and invitationExpiresAtUtc).
+        Unknown or another coach's athlete is 404 ATHLETE_NOT_FOUND.
+      operationId: ListAthleteParents
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParentResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Parents
+      summary: 'Add a parent to the athlete: invite them, or link an existing parent
+        account.'
+      description: '{ email }. An address that already belongs to one of the coach''s
+        parents is linked at once (status Linked; they are notified). Otherwise a
+        parent invitation is emailed (status Invited); adding the same address to
+        the same athlete again sends a fresh code. 409 EMAIL_NOT_A_PARENT when the
+        address is an athlete''s or the coach''s, or has a pending athlete invitation;
+        502 INVITATION_EMAIL_FAILED when the email could not be sent. A parent may
+        be added to several athletes, and an athlete may have several parents.'
+      operationId: AddAthleteParent
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddParentRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '502':
+          description: Bad Gateway
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/athletes/{athleteId}/parents/{parentUserId}:
+    delete:
+      tags:
+      - Parents
+      summary: Unlink a parent from the athlete.
+      description: 204. The parent loses access to this athlete at once; their account
+        and any other children stay. Not linked is 404 PARENT_NOT_FOUND.
+      operationId: RemoveAthleteParent
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: parentUserId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No Content
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/athletes/{athleteId}/parents/invitations/{invitationId}:
+    delete:
+      tags:
+      - Parents
+      summary: Cancel a parent invitation that has not been used.
+      operationId: CancelParentInvitation
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: invitationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No Content
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/parent/children:
+    get:
+      tags:
+      - Parents
+      summary: The athletes this parent acts for.
+      description: 'Name order. Pass a child''s athleteId in the X-Athlete-Id header
+        to book, request observations and follow-up calls, see sessions and packages,
+        and pay for them. bookingPaused: the coach has paused the child, so booking
+        is refused. An empty array when the coach has unlinked every child.'
+      operationId: ListMyChildren
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParentChildResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/parent/me:
+    get:
+      tags:
+      - Parents
+      summary: The parent's own profile.
+      operationId: GetParentProfile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentProfileResponse'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Parents
+      summary: Set the parent's name and phone, completing their profile.
+      description: fullName is required (max 200); phone is optional (blank clears
+        it) and, when given, follows the same rules as everyone's.
+      operationId: UpdateParentProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateParentProfileRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParentProfileResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/follow-up-requests:
+    post:
+      tags:
+      - Follow-up calls
+      summary: A parent asks for their monthly follow-up call about the child.
+      description: 'Parents only, as their child (X-Athlete-Id); an athlete is 403
+        PARENT_ONLY. { requestedStartUtc, note? }. The call is 30 minutes, online
+        and free. requestedStartUtc must be from tomorrow on in the coach''s calendar,
+        else 400 FOLLOW_UP_TOO_SOON. One a calendar month per child: a pending or
+        accepted request for that month is 409 FOLLOW_UP_MONTH_TAKEN (declined and
+        cancelled ones don''t count). The coach is notified.'
+      operationId: CreateFollowUpRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFollowUpRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpRequestResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    get:
+      tags:
+      - Follow-up calls
+      summary: The child's follow-up requests, newest call first.
+      operationId: ListMyFollowUpRequests
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FollowUpRequestResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/follow-up-requests/{id}/cancel:
+    post:
+      tags:
+      - Follow-up calls
+      summary: Withdraw a follow-up request the coach has not answered.
+      description: 'Pending only, else 409 FOLLOW_UP_REQUEST_NOT_PENDING. An accepted
+        call is cancelled as a session: POST /sessions/{sessionId}/cancel.'
+      operationId: CancelMyFollowUpRequest
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpRequestResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/follow-up-requests:
+    get:
+      tags:
+      - Follow-up calls
+      summary: The coach's follow-up requests, one status at a time.
+      description: 'status: Pending (default), Accepted, Declined or Cancelled - the
+        coach''s tabs. Pending soonest call first; the others most recently answered
+        first, up to 100.'
+      operationId: ListFollowUpRequests
+      parameters:
+      - name: status
+        in: query
+        schema:
+          default: Pending
+          $ref: '#/components/schemas/FollowUpRequestStatus'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FollowUpRequestResponse'
+      security:
+      - bearerAuth: []
+  /api/v1/follow-up-requests/{id}:
+    get:
+      tags:
+      - Follow-up calls
+      operationId: GetFollowUpRequest
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpRequestResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/follow-up-requests/{id}/accept:
+    post:
+      tags:
+      - Follow-up calls
+      summary: 'Accept: the call goes on the schedule as a Follow-up call session.'
+      description: '{ startUtc? } moves it to another time (in the future). The session
+        is online, 30 minutes, takes nothing from any package, and is shown to the
+        parent and the coach only. The parent is notified. Not pending is 409 FOLLOW_UP_REQUEST_NOT_PENDING.'
+      operationId: AcceptFollowUpRequest
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptFollowUpRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptFollowUpResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/follow-up-requests/{id}/decline:
+    post:
+      tags:
+      - Follow-up calls
+      summary: Decline; the parent is notified and may ask again.
+      operationId: DeclineFollowUpRequest
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FollowUpRequestResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/reports/monthly/link:
     get:
       tags:
@@ -6142,7 +6600,8 @@ paths:
         type is one of: SessionBooked, SessionRescheduled, SessionCancelled, SessionReminder,
         ChatMessage, OneSessionRemaining, PackageDepleted, PurchaseRequested, PaymentConfirmed,
         PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined,
-        Announcement, WeeklyBookingReminder.'
+        Announcement, WeeklyBookingReminder, ParentLinked, FollowUpRequested, FollowUpAccepted,
+        FollowUpDeclined.'
       operationId: ListNotifications
       parameters:
       - name: before
@@ -6670,6 +7129,26 @@ paths:
       - bearerAuth: []
 components:
   schemas:
+    AcceptFollowUpRequest:
+      required:
+      - startUtc
+      type: object
+      properties:
+        startUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+    AcceptFollowUpResponse:
+      required:
+      - request
+      - session
+      type: object
+      properties:
+        request:
+          $ref: '#/components/schemas/FollowUpRequestResponse'
+        session:
+          $ref: '#/components/schemas/SessionResponse'
     AcceptObservationRequestRequest:
       required:
       - deductSession
@@ -6707,6 +7186,15 @@ components:
           $ref: '#/components/schemas/ObservationRequestResponse'
         session:
           $ref: '#/components/schemas/SessionResponse'
+    AddParentRequest:
+      required:
+      - email
+      type: object
+      properties:
+        email:
+          type:
+          - 'null'
+          - string
     AdminDashboardResponse:
       required:
       - statistics
@@ -6795,6 +7283,7 @@ components:
           - ACTIVE_PACKAGE_NOT_FOUND
           - ANNOUNCEMENT_NOT_FOUND
           - ATHLETE_NOT_FOUND
+          - ATHLETE_REQUIRED
           - ATTACHMENT_LIMIT_REACHED
           - ATTACHMENT_NOT_FOUND
           - ATTACHMENT_TOO_LARGE
@@ -6809,8 +7298,13 @@ components:
           - CUSTOM_PRICE_NOT_FOUND
           - DUPLICATE_BOOKING
           - EMAIL_ALREADY_REGISTERED
+          - EMAIL_NOT_A_PARENT
           - EVENT_TYPE_INVALID
           - EXPENSE_NOT_FOUND
+          - FOLLOW_UP_MONTH_TAKEN
+          - FOLLOW_UP_REQUEST_NOT_FOUND
+          - FOLLOW_UP_REQUEST_NOT_PENDING
+          - FOLLOW_UP_TOO_SOON
           - GOOGLE_EMAIL_MISMATCH
           - IDEMPOTENCY_KEY_REQUIRED
           - INSTAPAY_NOT_CONFIGURED
@@ -6840,6 +7334,9 @@ components:
           - PACKAGE_OPTION_ARCHIVED
           - PACKAGE_OPTION_NOT_ARCHIVED
           - PACKAGE_OPTION_NOT_FOUND
+          - PARENT_NOT_ALLOWED
+          - PARENT_NOT_FOUND
+          - PARENT_ONLY
           - PASSWORD_NOT_SET
           - PROFILE_ALREADY_COMPLETED
           - PURCHASE_NOT_FOUND
@@ -7607,6 +8104,21 @@ components:
           oneOf:
           - type: 'null'
           - $ref: '#/components/schemas/ChatParticipant'
+    CreateFollowUpRequest:
+      required:
+      - requestedStartUtc
+      - note
+      type: object
+      properties:
+        requestedStartUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        note:
+          type:
+          - 'null'
+          - string
     CreateInvitationRequest:
       required:
       - email
@@ -7821,6 +8333,7 @@ components:
       - Online
       - FaceToFace
       - Observation
+      - FollowUpCall
       type: string
     EditPackageOptionRequest:
       required:
@@ -7942,6 +8455,67 @@ components:
         pendingCount:
           type: integer
           format: int32
+    FollowUpRequestResponse:
+      required:
+      - id
+      - athleteId
+      - athleteName
+      - parentUserId
+      - parentName
+      - requestedStartUtc
+      - durationMinutes
+      - note
+      - status
+      - sessionId
+      - createdAtUtc
+      - resolvedAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        athleteId:
+          type: string
+          format: uuid
+        athleteName:
+          type: string
+        parentUserId:
+          type: string
+          format: uuid
+        parentName:
+          type: string
+        requestedStartUtc:
+          type: string
+          format: date-time
+        durationMinutes:
+          type: integer
+          format: int32
+        note:
+          type:
+          - 'null'
+          - string
+        status:
+          $ref: '#/components/schemas/FollowUpRequestStatus'
+        sessionId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        createdAtUtc:
+          type: string
+          format: date-time
+        resolvedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+    FollowUpRequestStatus:
+      enum:
+      - Pending
+      - Accepted
+      - Declined
+      - Cancelled
+      type: string
     ForgotPasswordRequest:
       required:
       - email
@@ -8201,6 +8775,10 @@ components:
       - ObservationDeclined
       - Announcement
       - WeeklyBookingReminder
+      - ParentLinked
+      - FollowUpRequested
+      - FollowUpAccepted
+      - FollowUpDeclined
       type: string
     ObservationKind:
       enum:
@@ -8680,6 +9258,83 @@ components:
           type: boolean
         hasPreviousPage:
           type: boolean
+    ParentChildResponse:
+      required:
+      - athleteId
+      - athleteUserId
+      - fullName
+      - bookingPaused
+      type: object
+      properties:
+        athleteId:
+          type: string
+          format: uuid
+        athleteUserId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        bookingPaused:
+          type: boolean
+    ParentProfileResponse:
+      required:
+      - email
+      - fullName
+      - phone
+      - profileCompleted
+      type: object
+      properties:
+        email:
+          type: string
+        fullName:
+          type:
+          - 'null'
+          - string
+        phone:
+          type:
+          - 'null'
+          - string
+        profileCompleted:
+          type: boolean
+    ParentResponse:
+      required:
+      - parentUserId
+      - invitationId
+      - email
+      - fullName
+      - status
+      - linkedAtUtc
+      - invitationExpiresAtUtc
+      type: object
+      properties:
+        parentUserId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        invitationId:
+          type:
+          - 'null'
+          - string
+          format: uuid
+        email:
+          type: string
+        fullName:
+          type:
+          - 'null'
+          - string
+        status:
+          type: string
+        linkedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        invitationExpiresAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
     PaymentInstructionsResponse:
       required:
       - qrImageUrl
@@ -9545,6 +10200,20 @@ components:
           type: boolean
         sessionRemindersEnabled:
           type: boolean
+    UpdateParentProfileRequest:
+      required:
+      - fullName
+      - phone
+      type: object
+      properties:
+        fullName:
+          type:
+          - 'null'
+          - string
+        phone:
+          type:
+          - 'null'
+          - string
     UpdatePreferencesRequest:
       required:
       - athleteListSort
@@ -9563,6 +10232,7 @@ components:
       enum:
       - Admin
       - Athlete
+      - Parent
       type: string
     UserStatus:
       enum:
@@ -9618,6 +10288,8 @@ components:
         registrationTokenExpiresInSeconds:
           type: integer
           format: int32
+        role:
+          $ref: '#/components/schemas/UserRole'
   securitySchemes:
     bearerAuth:
       type: http
@@ -9640,6 +10312,8 @@ tags:
 - name: Notifications
 - name: Invitations
 - name: Athletes
+- name: Parents
+- name: Follow-up calls
 - name: Package options
 - name: Sessions
 - name: Packages

@@ -101,6 +101,32 @@ public sealed class User
     }
 
     /// <summary>
+    /// A parent or guardian, created by redeeming a parent invitation. Linked to their children
+    /// outside this module (Athletes' ParentLinks). Like an athlete, completes their profile (a
+    /// name) after registering.
+    /// </summary>
+    public static User CreateParent(
+        string email, string? fullName, string? passwordHash, string? googleSubjectId,
+        Guid coachId, DateTime nowUtc)
+    {
+        if (passwordHash is null && googleSubjectId is null)
+            throw new ArgumentException("A parent needs either a password or a Google account.");
+
+        return new User
+        {
+            Role = UserRole.Parent,
+            Email = email.ToLowerInvariant(),
+            FullName = fullName,
+            PasswordHash = passwordHash,
+            GoogleSubjectId = googleSubjectId,
+            Status = UserStatus.Active,
+            CoachId = coachId,
+            CreatedAtUtc = nowUtc,
+            UpdatedAtUtc = nowUtc
+        };
+    }
+
+    /// <summary>
     /// Rejects a blank name rather than storing one. <see cref="MarkProfileCompleted"/> keeps
     /// the "completed implies named" invariant at the moment of completion, but this is the only
     /// mutator that could break it <em>afterwards</em> — an Admin editing their profile down to

@@ -1,6 +1,10 @@
 namespace BeyondMovement.Modules.Identity.Domain;
 
-public enum UserRole { Admin, Athlete }
+/// <summary>
+/// Stored as a string. <see cref="Parent"/>: a parent or guardian linked to one or more athletes,
+/// who books and pays for them but never sees their tasks or chat.
+/// </summary>
+public enum UserRole { Admin, Athlete, Parent }
 
 public enum UserStatus { Active, Paused, Deleted }
 

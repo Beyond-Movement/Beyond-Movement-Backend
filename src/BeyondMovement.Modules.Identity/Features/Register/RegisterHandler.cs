@@ -11,7 +11,8 @@ using Microsoft.Extensions.Options;
 namespace BeyondMovement.Modules.Identity.Features.Register;
 
 /// <param name="CoachId">Needed by the caller to create the matching athlete profile.</param>
-public sealed record RegistrationResult(Guid UserId, Guid CoachId, AuthResponse Auth);
+/// <param name="ParentOfAthleteProfileId">Set when a parent registered: the athlete to link them to.</param>
+public sealed record RegistrationResult(Guid UserId, Guid CoachId, AuthResponse Auth, Guid? ParentOfAthleteProfileId = null);
 
 /// <summary>
 /// Creates the account behind a validated invitation and redeems it.
@@ -73,7 +74,15 @@ public sealed class RegisterHandler(
 
         var rawPassword = credentials.Value.RawPassword;
 
-        var user = User.CreateAthlete(
+        // A placeholder password hash, replaced immediately below: PasswordHasher salts per call
+        // and needs a User instance, so the real hash cannot be produced before this point.
+        // Google's display name is kept as a prefill for Complete Profile.
+        var user = invitation.Role == UserRole.Parent
+            ? User.CreateParent(
+                invitation.Email, googleName,
+                passwordHash: rawPassword is null ? null : "placeholder",
+                googleSubjectId: googleSubject, invitation.CoachId, now)
+            : User.CreateAthlete(
             invitation.Email,
             // Google's display name is kept as a prefill for Complete Profile, where the
             // athlete confirms it. The password path has no name to offer, and does not ask.
@@ -98,7 +107,7 @@ public sealed class RegisterHandler(
         await db.SaveChangesAsync(ct);
 
         await audit.WriteAsync("InvitationRedeemed", user.Id,
-            $"Invitation {invitation.Id} redeemed; athlete account created.", ct);
+            $"Invitation {invitation.Id} redeemed; {invitation.Role.ToString().ToLowerInvariant()} account created.", ct);
 
         logger.LogInformation("Athlete {UserId} registered from invitation {InvitationId}",
             user.Id, invitation.Id);
@@ -106,7 +115,8 @@ public sealed class RegisterHandler(
         return Result<RegistrationResult>.Success(new RegistrationResult(
             user.Id,
             invitation.CoachId,
-            AuthResponseFactory.Create(user, tokens, rawRefresh, _jwt)));
+            AuthResponseFactory.Create(user, tokens, rawRefresh, _jwt),
+            invitation.Role == UserRole.Parent ? invitation.AthleteProfileId : null));
     }
 
     /// <summary>

@@ -1,3 +1,5 @@
+using BeyondMovement.Modules.Scheduling.Domain;
+using BeyondMovement.Modules.Identity.Domain;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Notifications.Domain;
 using BeyondMovement.SharedKernel;
@@ -24,7 +26,11 @@ public sealed record NotificationDraft(
     string Link,
     Guid? SubjectId,
     string DedupKey,
-    TimeSpan? DeliveryDelay = null);
+    TimeSpan? DeliveryDelay = null)
+{
+    /// <summary>For an athlete's parents only: the athlete themself is not told (they did it).</summary>
+    public bool ParentsOnly { get; init; }
+}
 
 /// <summary>
 /// Records notifications and hands them to delivery.
@@ -55,9 +61,39 @@ public sealed class NotificationPublisher(
         NotificationType.PaymentReminder
     };
 
+    /// <summary>
+    /// What a parent also hears about their child: sessions, packages and payments, observation
+    /// answers and announcements. Never chat, never tasks.
+    /// </summary>
+    public static readonly IReadOnlySet<NotificationType> ParentCopyTypes = new HashSet<NotificationType>
+    {
+        NotificationType.SessionBooked,
+        NotificationType.SessionRescheduled,
+        NotificationType.SessionCancelled,
+        NotificationType.SessionReminder,
+        NotificationType.OneSessionRemaining,
+        NotificationType.PackageDepleted,
+        NotificationType.PaymentConfirmed,
+        NotificationType.PaymentReminder,
+        NotificationType.ObservationAccepted,
+        NotificationType.ObservationDeclined,
+        NotificationType.Announcement
+    };
+
     public async Task PublishAsync(IEnumerable<NotificationDraft> drafts, CancellationToken ct = default)
     {
-        foreach (var draft in drafts)
+        var all = drafts.ToList();
+        try
+        {
+            all = await WithParentsAsync(all, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The athletes' own notifications still go; only their parents' copies are lost.
+            logger.LogError(ex, "Could not work out parents' copies of {Count} notifications", all.Count);
+        }
+
+        foreach (var draft in all)
         {
             try
             {
@@ -74,6 +110,82 @@ public sealed class NotificationPublisher(
 
     public Task PublishAsync(NotificationDraft draft, CancellationToken ct = default) =>
         PublishAsync([draft], ct);
+
+    /// <summary>
+    /// The drafts, plus a copy for each parent of an athlete they are addressed to (of the
+    /// <see cref="ParentCopyTypes"/>): worded with the child's name and linking into the parent's
+    /// app for that child. A follow-up call is the parent's: its notifications go to the parents
+    /// instead of the athlete.
+    /// </summary>
+    private async Task<List<NotificationDraft>> WithParentsAsync(List<NotificationDraft> drafts, CancellationToken ct)
+    {
+        var recipients = drafts.Where(d => ParentCopyTypes.Contains(d.Type)).Select(d => d.RecipientUserId).Distinct().ToList();
+        if (recipients.Count == 0) return drafts;
+
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var athletes = await (
+            from profile in db.AthleteProfiles.AsNoTracking()
+            join user in db.Users.AsNoTracking() on profile.UserId equals user.Id
+            where recipients.Contains(user.Id) && user.Role == UserRole.Athlete
+            select new { user.Id, ProfileId = profile.Id, Name = user.FullName ?? user.Email })
+            .ToListAsync(ct);
+        if (athletes.Count == 0) return drafts;
+
+        var profileIds = athletes.Select(x => x.ProfileId).ToList();
+        var links = await db.ParentLinks.AsNoTracking()
+            .Where(x => profileIds.Contains(x.AthleteProfileId))
+            .Select(x => new { x.AthleteProfileId, x.ParentUserId })
+            .ToListAsync(ct);
+
+        var parentIds = links.Select(x => x.ParentUserId).Distinct().ToList();
+        var noReminders = (await db.NotificationPreferences.AsNoTracking()
+            .Where(x => parentIds.Contains(x.UserId) && !x.SessionRemindersEnabled)
+            .Select(x => x.UserId).ToListAsync(ct)).ToHashSet();
+
+        var subjects = drafts.Where(d => d.SubjectId is not null).Select(d => d.SubjectId!.Value).Distinct().ToList();
+        var followUpCalls = (await db.Sessions.AsNoTracking()
+            .Where(x => subjects.Contains(x.Id) && x.DeliveryType == DeliveryType.FollowUpCall)
+            .Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+
+        var result = new List<NotificationDraft>(drafts.Count);
+        foreach (var draft in drafts)
+        {
+            var athlete = ParentCopyTypes.Contains(draft.Type)
+                ? athletes.FirstOrDefault(x => x.Id == draft.RecipientUserId)
+                : null;
+            if (athlete is null)
+            {
+                if (!draft.ParentsOnly) result.Add(draft);
+                continue;
+            }
+
+            var followUp = draft.SubjectId is { } subject && followUpCalls.Contains(subject);
+            if (!followUp && !draft.ParentsOnly) result.Add(draft);
+
+            foreach (var parentId in links.Where(x => x.AthleteProfileId == athlete.ProfileId).Select(x => x.ParentUserId))
+            {
+                if (draft.Type == NotificationType.SessionReminder && noReminders.Contains(parentId)) continue;
+
+                var body = followUp ? draft.Body : $"{athlete.Name}: {draft.Body}";
+                if (draft.Type == NotificationType.PackageDepleted)
+                    body += " You can also request your monthly follow-up call.";
+
+                result.Add(draft with
+                {
+                    ParentsOnly = false,
+                    RecipientUserId = parentId,
+                    Body = body,
+                    Link = NotificationLinks.ForParent(draft.Link, athlete.ProfileId),
+                    // Announcements are one per coach, not per child: a parent of two hears it once.
+                    DedupKey = draft.Type == NotificationType.Announcement ? $"{draft.DedupKey}:parent" : $"{draft.DedupKey}:parent:{athlete.ProfileId}"
+                });
+            }
+        }
+
+        return result;
+    }
 
     /// <returns>The new notification's id, or null when this event was already recorded.</returns>
     private async Task<Guid?> StoreAsync(NotificationDraft draft, CancellationToken ct)

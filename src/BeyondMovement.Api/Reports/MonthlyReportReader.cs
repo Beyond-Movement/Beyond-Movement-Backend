@@ -255,9 +255,10 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
                 {
                     DeliveryType.FaceToFace => "Face-to-face",
                     DeliveryType.Online => "Online",
+                    DeliveryType.FollowUpCall => "Parent follow-up call",
                     _ => "Observation"
                 },
-                x.DeliveryType == DeliveryType.Online ? "Online" : x.Location?.Trim() ?? "",
+                x.DeliveryType is DeliveryType.Online or DeliveryType.FollowUpCall ? "Online" : x.Location?.Trim() ?? "",
                 x.Status switch
                 {
                     SessionStatus.Attended => "Attended",

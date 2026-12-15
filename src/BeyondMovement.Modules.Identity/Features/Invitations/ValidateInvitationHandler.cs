@@ -46,6 +46,7 @@ public sealed class ValidateInvitationHandler(
             invitation.Email,
             invitation.ExpiresAtUtc,
             registrationTokens.Issue(invitation.Id, invitation.Email),
-            RegistrationTokenService.LifetimeMinutes * 60));
+            RegistrationTokenService.LifetimeMinutes * 60,
+            invitation.Role));
     }
 }

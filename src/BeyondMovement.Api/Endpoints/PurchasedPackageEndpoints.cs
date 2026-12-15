@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 ﻿using System.Security.Claims;
 using BeyondMovement.Api.Packages;
 using BeyondMovement.Infrastructure;
@@ -168,6 +169,7 @@ public static class PurchasedPackageEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
 
         var mine = app.MapGroup("/api/v1/me")
+            .ParentActsForAthlete()
             .WithTags("Packages")
             .RequireAuthorization("AthleteOnly");
 

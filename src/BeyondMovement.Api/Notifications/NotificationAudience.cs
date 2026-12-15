@@ -78,6 +78,25 @@ public static class NotificationLinks
     public static string AdminObservationRequest(Guid id) => $"/admin/profile/observation-requests/{id}";
     public static string AthleteObservationRequest(Guid id) => $"/athlete/observation-requests/{id}";
     public static string AdminConversation(Guid athleteUserId) => $"/admin/messages/{athleteUserId}";
+    public static string AdminFollowUpRequest(Guid id) => $"/admin/profile/follow-up-requests/{id}";
+
+    /// <summary>The parent app: its paths mirror the athlete's under /parent, for one child.</summary>
+    public static string ParentHome(Guid athleteProfileId) => $"/parent?athlete={athleteProfileId}";
+
+    public static string ParentFollowUpRequest(Guid athleteProfileId, Guid id) =>
+        $"/parent/follow-up-requests/{id}?athlete={athleteProfileId}";
+
+    /// <summary>
+    /// An athlete's link as their parent opens it: "/athlete/sessions/x" is "/parent/sessions/x"
+    /// for that child. Anything outside /athlete goes to the parent's Home for the child.
+    /// </summary>
+    public static string ForParent(string athleteLink, Guid athleteProfileId)
+    {
+        if (!athleteLink.StartsWith(AthleteHome, StringComparison.Ordinal)) return ParentHome(athleteProfileId);
+        var rest = athleteLink[AthleteHome.Length..];
+        var separator = rest.Contains('?') ? '&' : '?';
+        return $"/parent{rest}{separator}athlete={athleteProfileId}";
+    }
     public const string AthleteConversation = "/athlete/messages";
 
     public static string Session(NotificationPerson person, Guid sessionId) =>
@@ -108,6 +127,7 @@ public static class NotificationText
         DeliveryType.Online => "online session",
         DeliveryType.FaceToFace => "face-to-face session",
         DeliveryType.Observation => "observation",
+        DeliveryType.FollowUpCall => "follow-up call",
         _ => "session"
     };
 

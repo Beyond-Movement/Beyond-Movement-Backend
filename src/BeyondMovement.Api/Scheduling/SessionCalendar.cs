@@ -44,7 +44,8 @@ public sealed class SessionCalendar(IOptions<JwtOptions> jwt)
     {
         var what = session.DeliveryType == DeliveryType.Observation
             ? session.ObservationKind == ObservationKind.Online ? "Online observation" : "Match observation"
-            : session.DeliveryType == DeliveryType.FaceToFace ? "Face-to-face session" : "Online session";
+            : session.DeliveryType == DeliveryType.FaceToFace ? "Face-to-face session"
+            : session.DeliveryType == DeliveryType.FollowUpCall ? "Follow-up call" : "Online session";
 
         var lines = new List<string>
         {

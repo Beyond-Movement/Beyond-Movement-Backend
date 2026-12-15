@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Parents;
 using BeyondMovement.Api.Middleware;
 using BeyondMovement.Api.Scheduling;
 using System.Text;
@@ -34,6 +35,7 @@ public static class SchedulingEndpoints
         var booking = app.MapGroup("/api/v1/scheduling").WithTags("Scheduling");
 
         booking.MapGet("/session-types", GetTypes)
+            .ParentActsForAthlete()
             .WithName("GetBookableSessionTypes")
             .WithSummary("The session types the athlete may book, or a session may be moved to.")
             .WithDescription(
@@ -53,6 +55,7 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         booking.MapGet("/session-types/{eventTypeId}/availability", GetAvailability)
+            .ParentActsForAthlete()
             .WithName("GetSessionTypeAvailability")
             .WithSummary("Bookable start times for one session type, in a UTC window.")
             .WithDescription(
@@ -77,6 +80,7 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
         booking.MapPost("/bookings", Book)
+            .ParentActsForAthlete()
             .RequireActiveAccount()
             .RequireAuthorization("AthleteOnly")
             .WithName("BookSession")
@@ -143,7 +147,8 @@ public static class SchedulingEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status503ServiceUnavailable, ProblemJson);
 
-        var sessions = app.MapGroup("/api/v1/sessions").WithTags("Sessions");
+        // A parent sees, cancels and moves their child's sessions, as their child.
+        var sessions = app.MapGroup("/api/v1/sessions").WithTags("Sessions").ParentActsForAthlete();
 
         sessions.MapGet(string.Empty, List)
             .WithName("ListSessions")
@@ -335,7 +340,11 @@ public static class SchedulingEndpoints
                 && x.Status == SessionStatus.Scheduled && x.DeliveryType != DeliveryType.Observation, ct))
             return SchedulingErrors.PackageRequiredToBookMore.ToProblem(http);
 
-        var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request, userId, ct);
+        // Booked in the child's name and email, so Calendly and the package are the child's; the
+        // parent, when it was one, is recorded as who booked.
+        var parentId = principal.ActingParentId();
+        var result = await service.BookAsync(coachId, athlete.Id, user.FullName, user.Email, key, request,
+            parentId ?? userId, ct, parentId is null ? SchedulingActor.Athlete : SchedulingActor.Parent);
         return result.IsSuccess ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value) : result.Error!.ToProblem(http);
     }
 
@@ -396,6 +405,8 @@ public static class SchedulingEndpoints
             var ownId = await db.AthleteProfiles.Where(x => x.UserId == userId).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
             if (ownId is null) return Results.Ok(new SessionPage([], null));
             query = query.Where(x => x.AthleteProfileId == ownId);
+            // A follow-up call is between the parent and the coach: not on the athlete's own list.
+            if (principal.ActingParentId() is null) query = query.Where(x => x.DeliveryType != DeliveryType.FollowUpCall);
         }
         else if (athleteProfileId is not null) query = query.Where(x => x.AthleteProfileId == athleteProfileId);
         if (fromUtc is not null) query = query.Where(x => x.ScheduledStartUtc >= fromUtc);
@@ -445,8 +456,8 @@ public static class SchedulingEndpoints
         if (athleteName is null) return SchedulingErrors.SessionNotFound.ToProblem(http);
 
         principal.TryGetUserId(out var actorUserId);
-        var result = await service.CancelAsync(session, request.Reason, actorUserId, ct,
-            IsAthlete(principal) ? SchedulingActor.Athlete : SchedulingActor.Coach);
+        var result = await service.CancelAsync(session, request.Reason, principal.ActingParentId() ?? actorUserId, ct,
+            Actor(principal));
         return result.IsSuccess ? Results.Ok(session.ToResponse(athleteName)) : result.Error!.ToProblem(http);
     }
 
@@ -461,6 +472,11 @@ public static class SchedulingEndpoints
     }
 
     private static bool IsAthlete(ClaimsPrincipal principal) => principal.IsInRole(nameof(UserRole.Athlete));
+
+    private static SchedulingActor Actor(ClaimsPrincipal principal) =>
+        principal.ActingParentId() is not null ? SchedulingActor.Parent
+        : IsAthlete(principal) ? SchedulingActor.Athlete
+        : SchedulingActor.Coach;
 
     private static async Task<IResult> CalendarLink(Guid id, AppDbContext db, SessionCalendar calendar, IClock clock,
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
@@ -539,8 +555,9 @@ public static class SchedulingEndpoints
         if (athleteActing && session.Status == SessionStatus.Scheduled && !session.AthleteMayChange(clock.UtcNow))
             return SchedulingErrors.ChangeWindowClosed.ToProblem(http);
 
-        var result = await service.RescheduleAsync(session, athlete.FullName, athlete.Email, key, request, actorUserId,
-            athleteActing ? SchedulingActor.Athlete : SchedulingActor.Coach, ct);
+        var result = await service.RescheduleAsync(session, athlete.FullName, athlete.Email, key, request,
+            principal.ActingParentId() ?? actorUserId,
+            Actor(principal), ct);
         return result.IsSuccess
             ? Results.Created($"/api/v1/sessions/{result.Value.Id}", result.Value)
             : result.Error!.ToProblem(http);
@@ -591,7 +608,10 @@ public static class SchedulingEndpoints
         var query = tracked ? db.Sessions.AsQueryable() : db.Sessions.AsNoTracking();
         query = query.Where(x => x.Id == id && x.CoachId == coachId);
         if (principal.IsInRole(nameof(UserRole.Athlete)))
+        {
             query = query.Where(x => db.AthleteProfiles.Any(a => a.Id == x.AthleteProfileId && a.UserId == userId));
+            if (principal.ActingParentId() is null) query = query.Where(x => x.DeliveryType != DeliveryType.FollowUpCall);
+        }
         return await query.SingleOrDefaultAsync(ct);
     }
 }
