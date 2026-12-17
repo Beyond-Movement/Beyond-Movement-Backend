@@ -1,3 +1,5 @@
+> **Superseded as the entry point by `/CLAUDE.md` at the repository root (2026-12-17).** Its status and open-decision sections below are historical; the conventions and traps still apply.
+
 # CLAUDE.md — Beyond Movement Backend
 
 Context file for Claude Code. Read this before doing anything in this repository.

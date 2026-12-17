@@ -7,6 +7,21 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## The coach cancels a pending package request (soft delete)
+
+**Added.** `POST /api/v1/purchases/{id}/cancel` (Admin only, no body) returns the purchase as
+`PackagePurchaseResponse` with `paymentStatus: "Cancelled"`, `cancelledAtUtc` and
+`cancelledByUserId` (both new, nullable, null unless cancelled).
+
+- The purchase must be `Pending`. A `Paid` one answers `409 PURCHASE_ALREADY_PAID`; cancelling
+  an already cancelled one succeeds again with the same timestamp (idempotent).
+- The row is kept, so the request stays in history. A cancelled purchase can't be marked paid,
+  revised or reminded: `409 PURCHASE_CANCELLED`.
+- `PurchasePaymentStatus` gains `Cancelled`. To keep older app versions working, cancelled
+  purchases appear **only** when asked for: `GET /purchases?status=Cancelled`. The unfiltered list
+  and `GET /me/purchases/current` leave them out, so the athlete can request a package again.
+- Recorded in the audit log as `PackagePurchaseCancelled`.
+
 ## Opening balance (All Time only)
 
 **Added.** `FinanceSummaryResponse.openingBalanceMinor`: what the coach had before the app. Non-zero
