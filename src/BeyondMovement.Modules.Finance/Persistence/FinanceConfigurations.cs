@@ -16,11 +16,13 @@ public sealed class PackagePurchaseConfiguration : IEntityTypeConfiguration<Pack
 
             // Paid is not a flag that can be set on its own: it has to carry the moment it
             // happened and the package it produced, or payment history has rows that say money
-            // arrived and cannot say what it bought. Pending must carry neither.
+            // arrived and cannot say what it bought. Pending must carry neither. Cancelled carries
+            // neither either - no money, no package - but must say when it was cancelled.
             t.HasCheckConstraint(
                 "CK_PackagePurchases_PaidConsistency",
-                "(\"Status\" = 'Paid' AND \"PaidAtUtc\" IS NOT NULL AND \"PurchasedPackageId\" IS NOT NULL) " +
-                "OR (\"Status\" = 'Pending' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL)");
+                "(\"Status\" = 'Paid' AND \"PaidAtUtc\" IS NOT NULL AND \"PurchasedPackageId\" IS NOT NULL AND \"CancelledAtUtc\" IS NULL) " +
+                "OR (\"Status\" = 'Pending' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL AND \"CancelledAtUtc\" IS NULL) " +
+                "OR (\"Status\" = 'Cancelled' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL AND \"CancelledAtUtc\" IS NOT NULL)");
         });
 
         b.HasKey(x => x.Id);

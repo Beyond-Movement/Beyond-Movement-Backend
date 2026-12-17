@@ -704,6 +704,12 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.Property<Guid>("AthleteUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CoachId")
                         .HasColumnType("uuid");
 
@@ -777,7 +783,7 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.ToTable("PackagePurchases", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PackagePurchases_PaidConsistency", "(\"Status\" = 'Paid' AND \"PaidAtUtc\" IS NOT NULL AND \"PurchasedPackageId\" IS NOT NULL) OR (\"Status\" = 'Pending' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL)");
+                            t.HasCheckConstraint("CK_PackagePurchases_PaidConsistency", "(\"Status\" = 'Paid' AND \"PaidAtUtc\" IS NOT NULL AND \"PurchasedPackageId\" IS NOT NULL AND \"CancelledAtUtc\" IS NULL) OR (\"Status\" = 'Pending' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL AND \"CancelledAtUtc\" IS NULL) OR (\"Status\" = 'Cancelled' AND \"PaidAtUtc\" IS NULL AND \"PurchasedPackageId\" IS NULL AND \"CancelledAtUtc\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_PackagePurchases_Price", "\"PriceMinor\" >= 0");
 
