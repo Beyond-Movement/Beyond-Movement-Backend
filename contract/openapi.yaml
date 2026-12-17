@@ -4660,19 +4660,20 @@ paths:
       summary: A page of purchases, newest first, filterable by status and athlete.
       description: 'The Admin payments screen. Omit status to see pending and paid
         together; pass status=Pending for the queue of athletes waiting to be confirmed,
-        or status=Paid for the payment history. athleteId is the athlete''s USER id,
-        matching every other /athletes/{athleteId} route. An unknown athlete id returns
-        404 ATHLETE_NOT_FOUND rather than an empty list, because an empty list is
-        a real answer - most athletes have no purchases yet - and a bad id must not
-        be mistaken for one. PAGED, in the same envelope as GET /api/v1/athletes:
-        items plus page, pageSize, totalCount, totalPages, hasNextPage and hasPreviousPage.
-        page starts at 1 and pageSize defaults to 20 and is capped at 100 - values
-        outside the range are clamped rather than rejected. Filters apply BEFORE paging,
-        so totalCount is the number of purchases matching the filter, not the number
-        that exist. Ordered newest first, with the id breaking ties on createdAtUtc
-        so the order is total and a row cannot appear on two pages. Each row carries
-        athleteName and athleteEmail, so the screen needs no second call to label
-        it.'
+        status=Paid for the payment history, or status=Cancelled for the requests
+        the coach cancelled (never included when status is omitted). athleteId is
+        the athlete''s USER id, matching every other /athletes/{athleteId} route.
+        An unknown athlete id returns 404 ATHLETE_NOT_FOUND rather than an empty list,
+        because an empty list is a real answer - most athletes have no purchases yet
+        - and a bad id must not be mistaken for one. PAGED, in the same envelope as
+        GET /api/v1/athletes: items plus page, pageSize, totalCount, totalPages, hasNextPage
+        and hasPreviousPage. page starts at 1 and pageSize defaults to 20 and is capped
+        at 100 - values outside the range are clamped rather than rejected. Filters
+        apply BEFORE paging, so totalCount is the number of purchases matching the
+        filter, not the number that exist. Ordered newest first, with the id breaking
+        ties on createdAtUtc so the order is total and a row cannot appear on two
+        pages. Each row carries athleteName and athleteEmail, so the screen needs
+        no second call to label it.'
       operationId: ListPurchases
       parameters:
       - name: status
@@ -4776,15 +4777,15 @@ paths:
       tags:
       - Purchases
       summary: Confirm the money arrived, creating the athlete's package.
-      description: 'The only status transition this API has: Pending to Paid. There
-        is no cancel, no partial payment, and a paid purchase never returns to Pending
-        - corrections and refunds are outside this scope. In one transaction this
-        records who confirmed and when, creates the purchased package from the STORED
-        SNAPSHOT rather than from the catalogue, and links the two. The response carries
-        the purchase and the package as they both stand afterwards, so the app does
-        not have to re-read them separately. It is IDEMPOTENT: repeating it returns
-        200 with the same purchase and the same package id and alreadyPaid: true.
-        It never produces a second package, however many times or however concurrently
+      description: 'Pending to Paid. There is no partial payment, and a paid purchase
+        never returns to Pending - corrections and refunds are outside this scope.
+        409 PURCHASE_CANCELLED when the coach cancelled the request. In one transaction
+        this records who confirmed and when, creates the purchased package from the
+        STORED SNAPSHOT rather than from the catalogue, and links the two. The response
+        carries the purchase and the package as they both stand afterwards, so the
+        app does not have to re-read them separately. It is IDEMPOTENT: repeating
+        it returns 200 with the same purchase and the same package id and alreadyPaid:
+        true. It never produces a second package, however many times or however concurrently
         it is called - safe to retry after a timeout. 409 ACTIVE_PACKAGE_EXISTS if
         the athlete has acquired an active package since selecting (BR-03); the purchase
         is LEFT PENDING and can be confirmed once that package is closed.'
@@ -4829,6 +4830,59 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/purchases/{id}/cancel:
+    post:
+      tags:
+      - Purchases
+      summary: Cancel a pending package request (soft delete).
+      description: 'For a request nobody will pay - for example one made by an athlete
+        who already has a package. Pending to Cancelled: the row is kept with cancelledAtUtc
+        and cancelledByUserId, listed under status=Cancelled, and no longer counted
+        as pending in Finance or the reports. The athlete is free to choose a package
+        again. Final: a cancelled request is never paid or revised. IDEMPOTENT: cancelling
+        a cancelled request returns 200 with it unchanged. 409 PURCHASE_ALREADY_PAID
+        when it is already paid.'
+      operationId: CancelPurchase
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackagePurchaseResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/purchases/{id}/remind:
     post:
       tags:
@@ -4837,8 +4891,8 @@ paths:
       description: 'Notifies the athlete in the app, by push and by email that their
         package is waiting for their InstaPay payment. At most once per purchase per
         day: repeating it the same day returns 202 again and sends nothing more, so
-        a double tap is harmless. 409 PURCHASE_ALREADY_PAID when the purchase is no
-        longer Pending.'
+        a double tap is harmless. 409 PURCHASE_ALREADY_PAID when the purchase is paid,
+        PURCHASE_CANCELLED when the coach cancelled it.'
       operationId: RemindAthleteToPay
       parameters:
       - name: id
@@ -7339,6 +7393,8 @@ components:
           - PARENT_ONLY
           - PASSWORD_NOT_SET
           - PROFILE_ALREADY_COMPLETED
+          - PURCHASE_ALREADY_PAID
+          - PURCHASE_CANCELLED
           - PURCHASE_NOT_FOUND
           - QUOTE_NOT_FOUND
           - REFRESH_SUPERSEDED
@@ -9016,6 +9072,16 @@ components:
           - 'null'
           - string
           format: uuid
+        cancelledAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        cancelledByUserId:
+          type:
+          - 'null'
+          - string
+          format: uuid
     PackageSessionResponse:
       required:
       - id
@@ -9512,6 +9578,7 @@ components:
       enum:
       - Pending
       - Paid
+      - Cancelled
       type: string
     PushConfigurationResponse:
       required:
