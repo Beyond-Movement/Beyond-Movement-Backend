@@ -254,6 +254,11 @@ public sealed class PurchaseCheckoutService(
                 alreadyBought.ToResponse(purchase.Features), AlreadyPaid: true));
         }
 
+        // Before the active-package check: a cancelled request is never payable, whatever the
+        // athlete owns, and that is the answer the coach needs.
+        if (purchase.Status == PurchasePaymentStatus.Cancelled)
+            return Result<MarkPurchasePaidResponse>.Failure(FinanceErrors.PurchaseCancelled);
+
         if (await HasActivePackageAsync(purchase.AthleteProfileId, ct))
             return Result<MarkPurchasePaidResponse>.Failure(PackageErrors.ActivePackageExists);
 
@@ -313,6 +318,54 @@ public sealed class PurchaseCheckoutService(
         return Result<MarkPurchasePaidResponse>.Success(new MarkPurchasePaidResponse(
             purchase.ToResponse(label.FullName, label.Email),
             package.ToResponse(purchase.Features), AlreadyPaid: false));
+    }
+
+    /// <summary>
+    /// The coach withdraws a pending request (a soft delete: the row and its snapshot stay, as
+    /// Cancelled, with who and when). Idempotent - cancelling a cancelled request returns it
+    /// unchanged, so a double tap or a retry is harmless. A paid purchase is 409
+    /// <c>PURCHASE_ALREADY_PAID</c>: it is the record of money that arrived.
+    /// <para>
+    /// Takes the same row lock as <see cref="MarkPaidAsync"/>, so a cancel and a confirmation of
+    /// the same request cannot both succeed.
+    /// </para>
+    /// </summary>
+    public async Task<Result<PackagePurchaseResponse>> CancelAsync(
+        Guid coachId, Guid purchaseId, Guid actorUserId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM "PackagePurchases" WHERE "Id" = {purchaseId} FOR UPDATE""", ct);
+
+        var purchase = await db.PackagePurchases
+            .Include(PackagePurchase.FeaturesNavigation)
+            .FirstOrDefaultAsync(x => x.Id == purchaseId && x.CoachId == coachId, ct);
+
+        if (purchase is null)
+            return Result<PackagePurchaseResponse>.Failure(FinanceErrors.PurchaseNotFound);
+
+        if (purchase.Status == PurchasePaymentStatus.Paid)
+            return Result<PackagePurchaseResponse>.Failure(FinanceErrors.PurchaseAlreadyPaid);
+
+        if (purchase.Status == PurchasePaymentStatus.Pending)
+        {
+            var cancelled = purchase.Cancel(actorUserId, clock.UtcNow);
+            if (cancelled.IsFailure)
+                return Result<PackagePurchaseResponse>.Failure(cancelled.Error!);
+
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(
+                "PackagePurchaseCancelled", actorUserId,
+                $"purchase={purchase.Id} athleteProfile={purchase.AthleteProfileId} " +
+                $"package={purchase.PackageName} priceMinor={purchase.PriceMinor}",
+                ct);
+        }
+
+        await transaction.CommitAsync(ct);
+
+        var label = await reader.LabelAsync(purchase.AthleteUserId, ct);
+        return Result<PackagePurchaseResponse>.Success(purchase.ToResponse(label.FullName, label.Email));
     }
 
     private Task<bool> HasActivePackageAsync(Guid athleteProfileId, CancellationToken ct) =>

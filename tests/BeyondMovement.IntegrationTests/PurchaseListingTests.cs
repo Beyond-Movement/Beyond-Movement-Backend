@@ -331,4 +331,98 @@ public sealed class PurchaseListingTests(PurchaseListingApiFactory factory)
         Assert.Equal("ATHLETE_NOT_FOUND",
             (await BodyAsync(response)).GetProperty("errorCode").GetString());
     }
+
+    // --- cancelling a request (soft delete) -----------------------------------
+
+    private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response) =>
+        (await BodyAsync(response)).GetProperty("errorCode").GetString();
+
+    /// <summary>
+    /// The coach withdraws a request nobody will pay. It is kept, as Cancelled with who and when,
+    /// and only shown when asked for; it can never be paid or reminded about; and the athlete is
+    /// free to choose again.
+    /// </summary>
+    [Fact]
+    public async Task A_cancelled_request_is_kept_as_history_and_frees_the_athlete()
+    {
+        var admin = await AdminClientAsync();
+        var optionId = await CreateOptionAsync(admin, "Cancelled 8");
+        var (userId, email) = await factory.NewAthleteAsync();
+        var purchaseId = await SelectAsync(email, optionId);
+
+        var response = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cancelled = await BodyAsync(response);
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        Assert.NotEqual(JsonValueKind.Null, cancelled.GetProperty("cancelledAtUtc").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, cancelled.GetProperty("cancelledByUserId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("paidAtUtc").ValueKind);
+
+        // Cancelling again is harmless and changes nothing. Within a millisecond: the first
+        // answer carries the clock's full precision, the repeat is read back from Postgres,
+        // which keeps microseconds.
+        var again = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(cancelled.GetProperty("cancelledAtUtc").GetDateTime(),
+            (await BodyAsync(again)).GetProperty("cancelledAtUtc").GetDateTime(),
+            TimeSpan.FromMilliseconds(1));
+
+        // Kept, but only listed when asked for.
+        Assert.Empty((await BodyAsync(await admin.GetAsync($"/api/v1/purchases?athleteId={userId}")))
+            .GetProperty("items").EnumerateArray());
+        var history = (await BodyAsync(
+                await admin.GetAsync($"/api/v1/purchases?athleteId={userId}&status=Cancelled")))
+            .GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(purchaseId, history.GetProperty("id").GetGuid());
+
+        // Never payable, never reminded about.
+        var pay = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null);
+        Assert.Equal(HttpStatusCode.Conflict, pay.StatusCode);
+        Assert.Equal("PURCHASE_CANCELLED", await ErrorCodeAsync(pay));
+        var remind = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/remind", null);
+        Assert.Equal(HttpStatusCode.Conflict, remind.StatusCode);
+        Assert.Equal("PURCHASE_CANCELLED", await ErrorCodeAsync(remind));
+
+        // The athlete has no current request, and can make a new one.
+        var athlete = await AthleteClientAsync(email);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await athlete.GetAsync("/api/v1/me/purchases/current")).StatusCode);
+        var fresh = await SelectAsync(email, optionId);
+        Assert.NotEqual(purchaseId, fresh);
+        Assert.Equal(purchaseId, (await BodyAsync(
+                await admin.GetAsync($"/api/v1/purchases/{purchaseId}")))
+            .GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_paid_purchase_cannot_be_cancelled()
+    {
+        var admin = await AdminClientAsync();
+        var optionId = await CreateOptionAsync(admin, "Paid 8");
+        var (_, email) = await factory.NewAthleteAsync();
+        var purchaseId = await SelectAsync(email, optionId);
+        (await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null)).EnsureSuccessStatusCode();
+
+        var response = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("PURCHASE_ALREADY_PAID", await ErrorCodeAsync(response));
+    }
+
+    [Fact]
+    public async Task Only_the_coach_can_cancel_and_an_unknown_request_is_404()
+    {
+        var admin = await AdminClientAsync();
+        var optionId = await CreateOptionAsync(admin, "Mine 8");
+        var (_, email) = await factory.NewAthleteAsync();
+        var purchaseId = await SelectAsync(email, optionId);
+
+        var athlete = await AthleteClientAsync(email);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await athlete.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null)).StatusCode);
+
+        var unknown = await admin.PostAsync($"/api/v1/purchases/{Guid.NewGuid()}/cancel", null);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal("PURCHASE_NOT_FOUND", await ErrorCodeAsync(unknown));
+    }
 }

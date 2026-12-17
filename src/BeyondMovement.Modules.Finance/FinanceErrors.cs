@@ -21,24 +21,25 @@ public static class FinanceErrorCodes
     public const string ExpenseNotFound = "EXPENSE_NOT_FOUND";
 
     /// <summary>
-    /// Deliberately <b>absent from <see cref="All"/></b>, so it is not published in the contract.
+    /// 409 from <c>cancel</c> and <c>remind</c> on a purchase that is already paid: a paid
+    /// purchase is the record of money that arrived and cannot be withdrawn.
     /// <para>
-    /// No request can produce it. Both places that return it re-ask a question their caller has
-    /// already answered: <c>mark-paid</c> returns its idempotent 200 before it ever calls
-    /// <c>MarkPaid</c>, and <c>ReviseSelection</c> is only ever handed a row a
-    /// <c>WHERE Status = 'Pending'</c> query returned. They are kept as guards so that a later
-    /// change which drops an outer check cannot silently overwrite who paid and when — but
-    /// publishing a 409 no client can receive only invites handling for an impossible case.
-    /// </para>
-    /// <para>
-    /// If a refactor ever does make one reachable, it must be added here in the same change.
+    /// It was unpublished until cancelling existed, when no request could produce it; it is also
+    /// still a guard in <c>MarkPaid</c> and <c>ReviseSelection</c>, so a later change which drops
+    /// an outer check cannot silently overwrite who paid and when.
     /// </para>
     /// </summary>
     public const string PurchaseAlreadyPaid = "PURCHASE_ALREADY_PAID";
 
+    /// <summary>
+    /// The coach cancelled this request, so it can no longer be paid or reminded about. Returned
+    /// by <c>mark-paid</c> and <c>remind</c> on a cancelled purchase.
+    /// </summary>
+    public const string PurchaseCancelled = "PURCHASE_CANCELLED";
+
     public static readonly string[] All =
     [
-        PurchaseNotFound, InstaPayNotConfigured, ExpenseNotFound
+        PurchaseNotFound, InstaPayNotConfigured, ExpenseNotFound, PurchaseAlreadyPaid, PurchaseCancelled
     ];
 }
 
@@ -51,13 +52,15 @@ public static class FinanceErrors
     public static readonly Error PurchaseNotFound = new(
         FinanceErrorCodes.PurchaseNotFound, "No such purchase.", 404);
 
-    /// <summary>
-    /// A guard, not a response. <b>Unreachable by any request</b> and therefore not published in
-    /// the contract — see <see cref="FinanceErrorCodes.PurchaseAlreadyPaid"/> for why it is kept.
-    /// </summary>
+    /// <summary>See <see cref="FinanceErrorCodes.PurchaseAlreadyPaid"/>.</summary>
     public static readonly Error PurchaseAlreadyPaid = new(
         FinanceErrorCodes.PurchaseAlreadyPaid,
         "This purchase has already been paid and can no longer be changed.", 409);
+
+    /// <summary>The coach cancelled this request; it can no longer be paid.</summary>
+    public static readonly Error PurchaseCancelled = new(
+        FinanceErrorCodes.PurchaseCancelled,
+        "This package request was cancelled and can no longer be paid.", 409);
 
     /// <summary>
     /// Also returned for an expense belonging to another coach. An expense is the coach's

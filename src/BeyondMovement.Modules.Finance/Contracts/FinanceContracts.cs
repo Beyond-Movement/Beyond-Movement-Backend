@@ -70,6 +70,8 @@ public sealed record CreatePurchaseRequest(Guid PackageOptionId);
 /// done. This field says who, not whether.
 /// </para>
 /// </param>
+/// <param name="CancelledAtUtc">When the coach cancelled the request. Set only when Status is Cancelled.</param>
+/// <param name="CancelledByUserId">The Admin who cancelled it. Set only when Status is Cancelled.</param>
 public sealed record PackagePurchaseResponse(
     Guid Id,
     Guid AthleteUserId,
@@ -88,7 +90,9 @@ public sealed record PackagePurchaseResponse(
     DateTime UpdatedAtUtc,
     DateTime? PaidAtUtc,
     Guid? PaidByUserId,
-    Guid? PurchasedPackageId);
+    Guid? PurchasedPackageId,
+    DateTime? CancelledAtUtc = null,
+    Guid? CancelledByUserId = null);
 
 /// <summary>
 /// Where to send the money. Every field is configuration, supplied by the coach and never
@@ -128,7 +132,8 @@ public static class PackagePurchaseMapping
         x.Id, x.AthleteUserId, x.AthleteProfileId, athleteName, athleteEmail,
         x.PackageOptionId, x.PackageName,
         x.SessionCount, x.Features, x.PriceMinor, x.Currency, x.Status, x.Origin,
-        x.CreatedAtUtc, x.UpdatedAtUtc, x.PaidAtUtc, x.PaidByUserId, x.PurchasedPackageId);
+        x.CreatedAtUtc, x.UpdatedAtUtc, x.PaidAtUtc, x.PaidByUserId, x.PurchasedPackageId,
+        x.CancelledAtUtc, x.CancelledByUserId);
 }
 
 /// <summary>
