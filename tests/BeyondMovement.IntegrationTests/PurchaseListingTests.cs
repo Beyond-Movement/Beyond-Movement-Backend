@@ -358,11 +358,14 @@ public sealed class PurchaseListingTests(PurchaseListingApiFactory factory)
         Assert.NotEqual(JsonValueKind.Null, cancelled.GetProperty("cancelledByUserId").ValueKind);
         Assert.Equal(JsonValueKind.Null, cancelled.GetProperty("paidAtUtc").ValueKind);
 
-        // Cancelling again is harmless and changes nothing.
+        // Cancelling again is harmless and changes nothing. Within a millisecond: the first
+        // answer carries the clock's full precision, the repeat is read back from Postgres,
+        // which keeps microseconds.
         var again = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(cancelled.GetProperty("cancelledAtUtc").GetDateTime(),
-            (await BodyAsync(again)).GetProperty("cancelledAtUtc").GetDateTime());
+            (await BodyAsync(again)).GetProperty("cancelledAtUtc").GetDateTime(),
+            TimeSpan.FromMilliseconds(1));
 
         // Kept, but only listed when asked for.
         Assert.Empty((await BodyAsync(await admin.GetAsync($"/api/v1/purchases?athleteId={userId}")))
