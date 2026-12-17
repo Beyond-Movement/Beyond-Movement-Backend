@@ -108,8 +108,9 @@ public static class PurchaseEndpoints
             .WithSummary("A page of purchases, newest first, filterable by status and athlete.")
             .WithDescription(
                 "The Admin payments screen. Omit status to see pending and paid together; pass " +
-                "status=Pending for the queue of athletes waiting to be confirmed, or " +
-                "status=Paid for the payment history. athleteId is the athlete's USER id, " +
+                "status=Pending for the queue of athletes waiting to be confirmed, " +
+                "status=Paid for the payment history, or status=Cancelled for the requests the " +
+                "coach cancelled (never included when status is omitted). athleteId is the athlete's USER id, " +
                 "matching every other /athletes/{athleteId} route. An unknown athlete id returns " +
                 "404 ATHLETE_NOT_FOUND rather than an empty list, because an empty list is a real " +
                 "answer - most athletes have no purchases yet - and a bad id must not be " +
@@ -144,9 +145,9 @@ public static class PurchaseEndpoints
             .WithName("MarkPurchasePaid")
             .WithSummary("Confirm the money arrived, creating the athlete's package.")
             .WithDescription(
-                "The only status transition this API has: Pending to Paid. There is no cancel, " +
-                "no partial payment, and a paid purchase never returns to Pending - corrections " +
-                "and refunds are outside this scope. " +
+                "Pending to Paid. There is no partial payment, and a paid purchase never returns " +
+                "to Pending - corrections and refunds are outside this scope. " +
+                "409 PURCHASE_CANCELLED when the coach cancelled the request. " +
                 "In one transaction this records who confirmed and when, creates the purchased " +
                 "package from the STORED SNAPSHOT rather than from the catalogue, and links the " +
                 "two. The response carries the purchase and the package as they both stand " +
@@ -163,6 +164,23 @@ public static class PurchaseEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
 
+        admin.MapPost("/{id:guid}/cancel", Cancel)
+            .WithName("CancelPurchase")
+            .WithSummary("Cancel a pending package request (soft delete).")
+            .WithDescription(
+                "For a request nobody will pay - for example one made by an athlete who already " +
+                "has a package. Pending to Cancelled: the row is kept with cancelledAtUtc and " +
+                "cancelledByUserId, listed under status=Cancelled, and no longer counted as " +
+                "pending in Finance or the reports. The athlete is free to choose a package again. " +
+                "Final: a cancelled request is never paid or revised. " +
+                "IDEMPOTENT: cancelling a cancelled request returns 200 with it unchanged. " +
+                "409 PURCHASE_ALREADY_PAID when it is already paid.")
+            .Produces<PackagePurchaseResponse>()
+            .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
+            .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
+
         admin.MapPost("/{id:guid}/remind", Remind)
             .WithName("RemindAthleteToPay")
             .WithSummary("Remind the athlete about a pending payment.")
@@ -170,7 +188,8 @@ public static class PurchaseEndpoints
                 "Notifies the athlete in the app, by push and by email that their package is waiting " +
                 "for their InstaPay payment. At most once per purchase per day: repeating it the same " +
                 "day returns 202 again and sends nothing more, so a double tap is harmless. " +
-                "409 PURCHASE_ALREADY_PAID when the purchase is no longer Pending.")
+                "409 PURCHASE_ALREADY_PAID when the purchase is paid, PURCHASE_CANCELLED when " +
+                "the coach cancelled it.")
             .Produces<PaymentReminderResponse>(StatusCodes.Status202Accepted)
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status409Conflict, ProblemJson);
@@ -289,6 +308,18 @@ public static class PurchaseEndpoints
         return Results.Ok(result.Value);
     }
 
+    private static async Task<IResult> Cancel(
+        Guid id, PurchaseCheckoutService service, ClaimsPrincipal principal, HttpContext http,
+        CancellationToken ct)
+    {
+        if (!principal.TryGetIdentity(out var actorUserId, out var coachId))
+            return Results.Unauthorized();
+
+        var result = await service.CancelAsync(coachId, id, actorUserId, ct);
+
+        return result.IsFailure ? result.Error!.ToProblem(http) : Results.Ok(result.Value);
+    }
+
     private static async Task<IResult> Remind(
         Guid id, PurchaseReader reader, ActivityNotifications notifications, IClock clock,
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
@@ -297,6 +328,7 @@ public static class PurchaseEndpoints
 
         var purchase = await reader.GetAsync(coachId, id, ct);
         if (purchase is null) return FinanceErrors.PurchaseNotFound.ToProblem(http);
+        if (purchase.Status == PurchasePaymentStatus.Cancelled) return FinanceErrors.PurchaseCancelled.ToProblem(http);
         if (purchase.Status != PurchasePaymentStatus.Pending) return FinanceErrors.PurchaseAlreadyPaid.ToProblem(http);
 
         await notifications.PaymentReminderAsync(purchase, CancellationToken.None);

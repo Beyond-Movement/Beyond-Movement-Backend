@@ -406,14 +406,18 @@ public sealed class PurchaseTests(PurchaseApiFactory factory) : IClassFixture<Pu
 
         await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null);
 
-        // Pending -> Paid is the only transition the API has. There is no cancel, no reopen and
-        // no unpay: a route for any of them does not exist, which is the strongest form of "not
-        // allowed" there is.
-        foreach (var path in new[] { "mark-pending", "unpay", "cancel", "reopen" })
+        // Nothing leaves Paid. There is no reopen and no unpay: a route for either does not exist,
+        // which is the strongest form of "not allowed" there is. Cancel exists for pending
+        // requests only, and refuses a paid one.
+        foreach (var path in new[] { "mark-pending", "unpay", "reopen" })
         {
             var response = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/{path}", null);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
+
+        var cancel = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/cancel", null);
+        Assert.Equal(HttpStatusCode.Conflict, cancel.StatusCode);
+        Assert.Equal("PURCHASE_ALREADY_PAID", ErrorCode(await BodyAsync(cancel)));
 
         var still = await BodyAsync(await admin.GetAsync($"/api/v1/purchases/{purchaseId}"));
         Assert.Equal("Paid", still.GetProperty("status").GetString());

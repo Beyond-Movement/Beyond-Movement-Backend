@@ -3,15 +3,20 @@
 namespace BeyondMovement.Modules.Finance.Domain;
 
 /// <summary>
-/// The only two payment states this product has — open decision <b>C-01</b>, resolved.
+/// The payment states this product has — open decision <b>C-01</b>, resolved.
 /// <para>
 /// The specification proposed <c>Unpaid | PartiallyPaid | Paid</c> and the UI document proposed
 /// <c>Pending | Paid</c>; the client ruled for the UI document's pair. There is deliberately no
-/// partial state — nothing in the product can record a part payment — and no cancelled state: a
-/// purchase is either awaiting the coach's confirmation or confirmed.
+/// partial state — nothing in the product can record a part payment.
+/// </para>
+/// <para>
+/// <see cref="Cancelled"/> came later (2026-12-17): the coach withdraws a request nobody will pay,
+/// such as one made by an athlete who already has a package. It is a soft delete — the row stays,
+/// with who cancelled it and when, so the request history is kept — and it is final: a cancelled
+/// request is never paid or revised. It holds no money, so Finance and the reports ignore it.
 /// </para>
 /// </summary>
-public enum PurchasePaymentStatus { Pending, Paid }
+public enum PurchasePaymentStatus { Pending, Paid, Cancelled }
 
 /// <summary>
 /// How the purchase came to exist. Both kinds end as a paid purchase and a package; they differ
@@ -139,6 +144,12 @@ public sealed class PackagePurchase
     /// </summary>
     public Guid? PaidByUserId { get; private set; }
 
+    /// <summary>When the coach cancelled the request. Set only on a Cancelled purchase.</summary>
+    public DateTime? CancelledAtUtc { get; private set; }
+
+    /// <summary>The Admin who cancelled the request. Set only on a Cancelled purchase.</summary>
+    public Guid? CancelledByUserId { get; private set; }
+
     /// <summary>The package this purchase produced. Null until paid, and set exactly once.</summary>
     public Guid? PurchasedPackageId { get; private set; }
 
@@ -223,6 +234,8 @@ public sealed class PackagePurchase
     {
         if (Status == PurchasePaymentStatus.Paid)
             return Result.Failure(FinanceErrors.PurchaseAlreadyPaid);
+        if (Status == PurchasePaymentStatus.Cancelled)
+            return Result.Failure(FinanceErrors.PurchaseCancelled);
 
         ApplySnapshot(
             packageOptionId, packageName, sessionCount, features, priceMinor, currency, nowUtc);
@@ -258,11 +271,32 @@ public sealed class PackagePurchase
     {
         if (Status == PurchasePaymentStatus.Paid)
             return Result.Failure(FinanceErrors.PurchaseAlreadyPaid);
+        if (Status == PurchasePaymentStatus.Cancelled)
+            return Result.Failure(FinanceErrors.PurchaseCancelled);
 
         Status = PurchasePaymentStatus.Paid;
         PurchasedPackageId = purchasedPackageId;
         PaidByUserId = actorUserId;
         PaidAtUtc = nowUtc;
+        UpdatedAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The coach withdraws a request that will not be paid. Only from Pending: a paid purchase is
+    /// the record of money that arrived, and cancelling twice changes nothing (the caller answers
+    /// a repeat idempotently before reaching here).
+    /// </summary>
+    public Result Cancel(Guid actorUserId, DateTime nowUtc)
+    {
+        if (Status == PurchasePaymentStatus.Paid)
+            return Result.Failure(FinanceErrors.PurchaseAlreadyPaid);
+        if (Status == PurchasePaymentStatus.Cancelled)
+            return Result.Failure(FinanceErrors.PurchaseCancelled);
+
+        Status = PurchasePaymentStatus.Cancelled;
+        CancelledAtUtc = nowUtc;
+        CancelledByUserId = actorUserId;
         UpdatedAtUtc = nowUtc;
         return Result.Success();
     }

@@ -46,7 +46,12 @@ public sealed class PurchaseReader(AppDbContext db)
     {
         var query = db.PackagePurchases.AsNoTracking().Where(x => x.CoachId == coachId);
 
-        if (status is { } wanted) query = query.Where(x => x.Status == wanted);
+        // Without a status, the list is the live one: pending and paid. Cancelled requests are
+        // history the coach asks for by name (status=Cancelled), which also keeps the unfiltered
+        // list the shape every client released before cancelling existed can read.
+        query = status is { } wanted
+            ? query.Where(x => x.Status == wanted)
+            : query.Where(x => x.Status != PurchasePaymentStatus.Cancelled);
         if (athleteUserId is { } user) query = query.Where(x => x.AthleteUserId == user);
 
         var total = await query.CountAsync(ct);
@@ -81,13 +86,15 @@ public sealed class PurchaseReader(AppDbContext db)
 
     /// <summary>
     /// The athlete's pending purchase, or their most recent one when nothing is pending — a
-    /// screen that is either waiting for confirmation or showing the last receipt.
+    /// screen that is either waiting for confirmation or showing the last receipt. A request the
+    /// coach cancelled is never current: the athlete is simply free to choose again.
     /// </summary>
     public async Task<PackagePurchaseResponse?> CurrentAsync(
         Guid athleteUserId, CancellationToken ct = default)
     {
         var row = await Join(db.PackagePurchases.AsNoTracking()
-                .Where(x => x.AthleteUserId == athleteUserId))
+                .Where(x => x.AthleteUserId == athleteUserId
+                            && x.Status != PurchasePaymentStatus.Cancelled))
             .OrderBy(x => x.Purchase.Status == PurchasePaymentStatus.Pending ? 0 : 1)
             .ThenByDescending(x => x.Purchase.CreatedAtUtc)
             .FirstOrDefaultAsync(ct);
