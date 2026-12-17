@@ -138,6 +138,29 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/points/rules:
+    get:
+      tags:
+      - Points
+      summary: What points are and how each one is earned.
+      description: The rules exactly as the server pays them, in display order. points
+        is 0 for the coach's awards, whose amount she decides.
+      operationId: GetPointsRules
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointsRulesResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/me/announcements:
     get:
       tags:
@@ -1682,6 +1705,545 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
         '403':
           description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/today:
+    get:
+      tags:
+      - Points
+      summary: Today's Beyond Movement Today, with the athlete's own reply if any.
+      description: The same text as GET /me/quote. reply is null until the athlete
+        replies. Replies are for today only (the coach's calendar); yesterday's can
+        no longer be changed.
+      operationId: GetMyToday
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyTodayResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/today/reply:
+    put:
+      tags:
+      - Points
+      summary: Reply to today's Beyond Movement Today, or edit today's reply.
+      description: 'Only the coach reads it. The first reply of the day earns 20 points
+        (pointsEarned: 20); editing it earns nothing more (pointsEarned: 0). text
+        is required, up to 1000 characters.'
+      operationId: SaveMyTodayReply
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveTodayReplyRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayReplySavedResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HttpValidationProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/points:
+    get:
+      tags:
+      - Points
+      summary: The athlete's points balance.
+      operationId: GetMyPoints
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyPointsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/points/history:
+    get:
+      tags:
+      - Points
+      summary: Every line of the athlete's points, newest first, paged.
+      description: Paged like GET /athletes (page from 1, pageSize default 20, at
+        most 100).
+      operationId: GetMyPointsHistory
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int32
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedResultOfPointsEntryResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/today-replies:
+    get:
+      tags:
+      - Points
+      summary: Athletes' replies to Beyond Movement Today, one entry per day, newest
+        first.
+      description: Paged by DAY (pageSize days, default 20). Today is always the first
+        entry of page 1, even before anyone replies. Each day carries its text as
+        the athletes saw it and every reply, oldest first, with the athlete's current
+        reply streak.
+      operationId: ListTodayReplies
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int32
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedResultOfTodayRepliesDayResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/points/athletes:
+    get:
+      tags:
+      - Points
+      summary: Every athlete's points balance and reply streak, by name.
+      description: Active and paused athletes, alphabetically. currentStreak counts
+        days in a row up to today, or up to yesterday when today has no reply yet;
+        repliesThisMonth is the count toward the monthly bonus (20 days).
+      operationId: ListAthletesPoints
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AthletePointsSummaryResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/athletes/{athleteId}/points:
+    get:
+      tags:
+      - Points
+      summary: One athlete's balance and reply streak.
+      description: athleteId is the athlete's USER id. 404 ATHLETE_NOT_FOUND for another
+        coach's athlete.
+      operationId: GetAthletePoints
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AthletePointsResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/athletes/{athleteId}/points/history:
+    get:
+      tags:
+      - Points
+      summary: One athlete's points history, newest first, paged.
+      operationId: GetAthletePointsHistory
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int32
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedResultOfPointsEntryResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/points/awards:
+    post:
+      tags:
+      - Points
+      summary: Give the same number of points to one or more athletes, with a reason.
+      description: 'points 1 to 100000; reason required (up to 300), shown to the
+        athlete in their history and in a notification. Every id must be one of the
+        coach''s athletes, or nothing is awarded: 404 ATHLETE_NOT_FOUND. Points are
+        never taken away.'
+      operationId: AwardPoints
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwardPointsRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AwardPointsResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HttpValidationProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/shop-items:
+    get:
+      tags:
+      - Points
+      summary: The coach's points shop items, cheapest first.
+      operationId: ListShopItems
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShopItemResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Points
+      summary: Add an item to the points shop.
+      description: name required (up to 100), description optional (up to 500), points
+        1 to 1000000, imageKey optional (from POST /shop-items/image-uploads). 422
+        SHOP_IMAGE_INVALID when the picture was not uploaded or is not the declared
+        image.
+      operationId: CreateShopItem
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveShopItemRequest'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShopItemResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HttpValidationProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/shop-items/image-uploads:
+    post:
+      tags:
+      - Points
+      summary: A pre-signed PUT for a shop item's picture.
+      description: contentType image/jpeg, image/png or image/webp; sizeBytes the
+        exact size. PUT the bytes to uploadUrl with the given headers, then save the
+        item with imageKey. The picture is checked (size, type and file signature)
+        when the item is saved.
+      operationId: RequestShopImageUpload
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestShopImageUploadRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShopImageUploadResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/shop-items/{id}:
+    put:
+      tags:
+      - Points
+      summary: Replace a shop item. Send imageKey unchanged to keep the picture, null
+        to remove it.
+      operationId: EditShopItem
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveShopItemRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShopItemResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/HttpValidationProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Points
+      summary: Remove a shop item and its picture.
+      operationId: DeleteShopItem
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No Content
+        '404':
+          description: Not Found
           content:
             application/problem+json:
               schema:
@@ -6655,7 +7217,7 @@ paths:
         ChatMessage, OneSessionRemaining, PackageDepleted, PurchaseRequested, PaymentConfirmed,
         PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined,
         Announcement, WeeklyBookingReminder, ParentLinked, FollowUpRequested, FollowUpAccepted,
-        FollowUpDeclined.'
+        FollowUpDeclined, BeyondMovementToday, PointsEarned.'
       operationId: ListNotifications
       parameters:
       - name: before
@@ -7282,6 +7844,36 @@ components:
           type:
           - 'null'
           - string
+    AdminTodayReplyResponse:
+      required:
+      - id
+      - athleteUserId
+      - athleteName
+      - text
+      - createdAtUtc
+      - updatedAtUtc
+      - currentStreak
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        athleteUserId:
+          type: string
+          format: uuid
+        athleteName:
+          type: string
+        text:
+          type: string
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+        currentStreak:
+          type: integer
+          format: int32
     AnnouncementResponse:
       required:
       - id
@@ -7406,6 +7998,8 @@ components:
           - SESSION_NOTE_NOT_FOUND
           - SESSION_NOT_FOUND
           - SESSION_NOT_STARTED
+          - SHOP_IMAGE_INVALID
+          - SHOP_ITEM_NOT_FOUND
           - SLOT_UNAVAILABLE
           - STORAGE_UNAVAILABLE
           - TIME_ZONE_INVALID
@@ -7557,6 +8151,57 @@ components:
       - NewestFirst
       - OldestFirst
       type: string
+    AthletePointsResponse:
+      required:
+      - balance
+      - currentStreak
+      - repliesThisMonth
+      - lastReplyOn
+      type: object
+      properties:
+        balance:
+          type: integer
+          format: int32
+        currentStreak:
+          type: integer
+          format: int32
+        repliesThisMonth:
+          type: integer
+          format: int32
+        lastReplyOn:
+          type:
+          - 'null'
+          - string
+          format: date
+    AthletePointsSummaryResponse:
+      required:
+      - athleteUserId
+      - name
+      - balance
+      - currentStreak
+      - repliesThisMonth
+      - lastReplyOn
+      type: object
+      properties:
+        athleteUserId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        balance:
+          type: integer
+          format: int32
+        currentStreak:
+          type: integer
+          format: int32
+        repliesThisMonth:
+          type: integer
+          format: int32
+        lastReplyOn:
+          type:
+          - 'null'
+          - string
+          format: date
     AthletePricingItem:
       required:
       - packageOptionId
@@ -7798,6 +8443,45 @@ components:
         endUtc:
           type: string
           format: date-time
+    AwardPointsRequest:
+      required:
+      - athleteUserIds
+      - points
+      - reason
+      type: object
+      properties:
+        athleteUserIds:
+          type:
+          - 'null'
+          - array
+          items:
+            type: string
+            format: uuid
+        points:
+          type: integer
+          format: int32
+        reason:
+          type:
+          - 'null'
+          - string
+    AwardPointsResponse:
+      required:
+      - awarded
+      - points
+      - athleteUserIds
+      type: object
+      properties:
+        awarded:
+          type: integer
+          format: int32
+        points:
+          type: integer
+          format: int32
+        athleteUserIds:
+          type: array
+          items:
+            type: string
+            format: uuid
     BadgeCountsResponse:
       required:
       - unreadNotifications
@@ -8599,6 +9283,36 @@ components:
           type:
           - 'null'
           - string
+    HttpValidationProblemDetails:
+      type: object
+      properties:
+        type:
+          type:
+          - 'null'
+          - string
+        title:
+          type:
+          - 'null'
+          - string
+        status:
+          type:
+          - 'null'
+          - integer
+          format: int32
+        detail:
+          type:
+          - 'null'
+          - string
+        instance:
+          type:
+          - 'null'
+          - string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
     IFormFile:
       type: string
       format: binary
@@ -8743,6 +9457,39 @@ components:
           type: string
         month:
           type: string
+    MyPointsResponse:
+      required:
+      - balance
+      type: object
+      properties:
+        balance:
+          type: integer
+          format: int32
+    MyTodayResponse:
+      required:
+      - date
+      - text
+      - author
+      - reply
+      - replyPoints
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        text:
+          type: string
+        author:
+          type:
+          - 'null'
+          - string
+        reply:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/TodayReplyResponse'
+        replyPoints:
+          type: integer
+          format: int32
     NotificationCountResponse:
       required:
       - updated
@@ -8839,6 +9586,8 @@ components:
       - FollowUpRequested
       - FollowUpAccepted
       - FollowUpDeclined
+      - BeyondMovementToday
+      - PointsEarned
       type: string
     ObservationKind:
       enum:
@@ -9300,6 +10049,34 @@ components:
           type: boolean
         hasPreviousPage:
           type: boolean
+    PagedResultOfPointsEntryResponse:
+      required:
+      - items
+      - page
+      - pageSize
+      - totalCount
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PointsEntryResponse'
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalCount:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
     PagedResultOfPurchasedPackageResponse:
       required:
       - items
@@ -9312,6 +10089,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PurchasedPackageResponse'
+        page:
+          type: integer
+          format: int32
+        pageSize:
+          type: integer
+          format: int32
+        totalCount:
+          type: integer
+          format: int32
+        totalPages:
+          type: integer
+          format: int32
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+    PagedResultOfTodayRepliesDayResponse:
+      required:
+      - items
+      - page
+      - pageSize
+      - totalCount
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TodayRepliesDayResponse'
         page:
           type: integer
           format: int32
@@ -9446,6 +10251,67 @@ components:
         remindedAtUtc:
           type: string
           format: date-time
+    PointsEntryResponse:
+      required:
+      - id
+      - points
+      - reason
+      - title
+      - note
+      - createdAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        points:
+          type: integer
+          format: int32
+        reason:
+          $ref: '#/components/schemas/PointsReason'
+        title:
+          type: string
+        note:
+          type:
+          - 'null'
+          - string
+        createdAtUtc:
+          type: string
+          format: date-time
+    PointsReason:
+      enum:
+      - TodayReply
+      - SessionAttended
+      - SessionMilestone
+      - MonthlyReplies
+      - CoachAward
+      type: string
+    PointsRule:
+      required:
+      - key
+      - title
+      - points
+      - description
+      type: object
+      properties:
+        key:
+          type: string
+        title:
+          type: string
+        points:
+          type: integer
+          format: int32
+        description:
+          type: string
+    PointsRulesResponse:
+      required:
+      - rules
+      type: object
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/PointsRule'
     PreferencesResponse:
       required:
       - athleteListSort
@@ -9696,6 +10562,19 @@ components:
         sizeBytes:
           type: integer
           format: int64
+    RequestShopImageUploadRequest:
+      required:
+      - contentType
+      - sizeBytes
+      type: object
+      properties:
+        contentType:
+          type:
+          - 'null'
+          - string
+        sizeBytes:
+          type: integer
+          format: int64
     RescheduleSessionRequest:
       required:
       - startUtc
@@ -9861,6 +10740,38 @@ components:
         content:
           maxLength: 4000
           type: string
+    SaveShopItemRequest:
+      required:
+      - name
+      - description
+      - points
+      - imageKey
+      type: object
+      properties:
+        name:
+          type:
+          - 'null'
+          - string
+        description:
+          type:
+          - 'null'
+          - string
+        points:
+          type: integer
+          format: int32
+        imageKey:
+          type:
+          - 'null'
+          - string
+    SaveTodayReplyRequest:
+      required:
+      - text
+      type: object
+      properties:
+        text:
+          type:
+          - 'null'
+          - string
     SendChatMessageRequest:
       required:
       - clientMessageId
@@ -10174,6 +11085,70 @@ components:
       properties:
         isLoyal:
           type: boolean
+    ShopImageUploadResponse:
+      required:
+      - imageKey
+      - uploadUrl
+      - method
+      - headers
+      - expiresAtUtc
+      - maxSizeBytes
+      type: object
+      properties:
+        imageKey:
+          type: string
+        uploadUrl:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+        maxSizeBytes:
+          type: integer
+          format: int64
+    ShopItemResponse:
+      required:
+      - id
+      - name
+      - description
+      - points
+      - imageKey
+      - imageUrl
+      - createdAtUtc
+      - updatedAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type:
+          - 'null'
+          - string
+        points:
+          type: integer
+          format: int32
+        imageKey:
+          type:
+          - 'null'
+          - string
+        imageUrl:
+          type:
+          - 'null'
+          - string
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
     SportResponse:
       required:
       - id
@@ -10222,6 +11197,60 @@ components:
           format: date
         source:
           $ref: '#/components/schemas/DailyQuoteSource'
+    TodayRepliesDayResponse:
+      required:
+      - date
+      - text
+      - replyCount
+      - replies
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        text:
+          type: string
+        replyCount:
+          type: integer
+          format: int32
+        replies:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminTodayReplyResponse'
+    TodayReplyResponse:
+      required:
+      - id
+      - text
+      - createdAtUtc
+      - updatedAtUtc
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+    TodayReplySavedResponse:
+      required:
+      - reply
+      - pointsEarned
+      - balance
+      type: object
+      properties:
+        reply:
+          $ref: '#/components/schemas/TodayReplyResponse'
+        pointsEarned:
+          type: integer
+          format: int32
+        balance:
+          type: integer
+          format: int32
     TodaySessionCard:
       required:
       - sessionId
@@ -10376,6 +11405,7 @@ tags:
 - name: Authentication
 - name: Sports
 - name: Quotes
+- name: Points
 - name: Announcements
 - name: Reports
 - name: Pricing

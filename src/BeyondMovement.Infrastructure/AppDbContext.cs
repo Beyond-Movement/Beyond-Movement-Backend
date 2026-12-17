@@ -33,6 +33,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<ParentLink> ParentLinks => Set<ParentLink>();
+    public DbSet<PointsEntry> PointsEntries => Set<PointsEntry>();
+    public DbSet<TodayReply> TodayReplies => Set<TodayReply>();
+    public DbSet<ShopItem> ShopItems => Set<ShopItem>();
 
     // Packages module
     public DbSet<PackageOption> PackageOptions => Set<PackageOption>();
