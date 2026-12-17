@@ -332,4 +332,49 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         var (_, athlete) = await AthleteAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await athlete.GetAsync("/api/v1/shop-items")).StatusCode);
     }
+
+    [Fact]
+    public async Task Sessions_attended_since_launch_are_paid_once_with_milestones_in_order_and_imported_ones_are_not()
+    {
+        var (athleteId, athlete) = await AthleteAsync();
+        var (coachId, profileId) = await WithDbAsync(async db => (
+            await db.Users.Where(x => x.Id == athleteId).Select(x => x.CoachId).SingleAsync(),
+            await db.AthleteProfiles.Where(x => x.UserId == athleteId).Select(x => x.Id).SingleAsync()));
+
+        // Twelve sessions attended in the app, one imported from before the app, one follow-up call.
+        await WithDbAsync(async db =>
+        {
+            var start = DateTime.UtcNow.AddDays(-20);
+            for (var i = 0; i < 14; i++)
+            {
+                var at = start.AddDays(i);
+                var session = i == 13
+                    ? BeyondMovement.Modules.Scheduling.Domain.Session.CreateFollowUpCall(coachId, profileId, at, 30, at.AddDays(-1))
+                    : BeyondMovement.Modules.Scheduling.Domain.Session.CreateManual(coachId, profileId, at, at.AddHours(1),
+                        BeyondMovement.Modules.Scheduling.Domain.DeliveryType.Online, "Zoom", at.AddDays(-1));
+                if (i == 12) session.MarkImported();
+                session.Resolve(BeyondMovement.Modules.Scheduling.Domain.SessionStatus.Attended, 0, coachId, at.AddHours(1));
+                db.Sessions.Add(session);
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        async Task<int> BackfillAsync(bool apply)
+        {
+            using var scope = factory.Services.CreateScope();
+            var rows = await scope.ServiceProvider.GetRequiredService<PointsService>().BackfillSessionsAsync(apply, CancellationToken.None);
+            return rows.Single(x => x.AthleteUserId == athleteId).NewPoints;
+        }
+
+        Assert.Equal(12 * 50 + 1250, await BackfillAsync(apply: false));
+        Assert.Equal(0, await BalanceAsync(athlete));
+        Assert.Equal(12 * 50 + 1250, await BackfillAsync(apply: true));
+        Assert.Equal(0, await BackfillAsync(apply: true));
+        Assert.Equal(12 * 50 + 1250, await BalanceAsync(athlete));
+
+        var history = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/points/history?pageSize=50");
+        var lines = history.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(13, lines.Count);
+        Assert.Equal("Your 12th session", lines.Single(x => x.GetProperty("reason").GetString() == "SessionMilestone").GetProperty("note").GetString());
+    }
 }

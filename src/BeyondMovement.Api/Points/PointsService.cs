@@ -83,13 +83,13 @@ public sealed class PointsService(AppDbContext db, IClock clock)
     /// <returns>The new line, or null when this source has already paid.</returns>
     public async Task<PointsEntry?> AddAsync(
         Guid coachId, Guid athleteUserId, int points, PointsReason reason, string sourceKey,
-        CancellationToken ct, string? note = null, Guid? awardedBy = null)
+        CancellationToken ct, string? note = null, Guid? awardedBy = null, DateTime? atUtc = null)
     {
         if (points <= 0) return null;
         if (db.PointsEntries.Local.Any(x => x.AthleteUserId == athleteUserId && x.SourceKey == sourceKey)) return null;
         if (await db.PointsEntries.AnyAsync(x => x.AthleteUserId == athleteUserId && x.SourceKey == sourceKey, ct)) return null;
 
-        var entry = PointsEntry.Earn(coachId, athleteUserId, points, reason, sourceKey, clock.UtcNow, note, awardedBy);
+        var entry = PointsEntry.Earn(coachId, athleteUserId, points, reason, sourceKey, atUtc ?? clock.UtcNow, note, awardedBy);
         db.PointsEntries.Add(entry);
         return entry;
     }
@@ -123,6 +123,52 @@ public sealed class PointsService(AppDbContext db, IClock clock)
         return await AddAsync(session.CoachId, athleteUserId, PointsRules.MilestoneFor(count),
             PointsReason.SessionMilestone, $"milestone:{count}", ct,
             note: $"Your {Ordinal(count)} session");
+    }
+
+    /// <summary>
+    /// Pays every session attended in the app since launch (not imported history, not follow-up
+    /// calls) as if points had existed then: 50 each, and the milestones in the order the sessions
+    /// were attended. Each line is dated when its session was attended. Safe to run again: sources
+    /// already paid are skipped. Nothing is saved unless <paramref name="apply"/>; nobody is notified.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid AthleteUserId, string Name, int Sessions, int NewPoints)>> BackfillSessionsAsync(
+        bool apply, CancellationToken ct)
+    {
+        var sessions = await (
+            from session in db.Sessions.AsNoTracking()
+            join profile in db.AthleteProfiles.AsNoTracking() on session.AthleteProfileId equals profile.Id
+            join user in db.Users.AsNoTracking() on profile.UserId equals user.Id
+            where session.Status == SessionStatus.Attended && !session.Imported
+                  && session.DeliveryType != DeliveryType.FollowUpCall
+            select new
+            {
+                session.Id, session.CoachId, AthleteUserId = user.Id, Name = user.FullName ?? user.Email,
+                At = session.AttendedAtUtc ?? session.ScheduledEndUtc
+            })
+            .ToListAsync(ct);
+
+        var result = new List<(Guid, string, int, int)>();
+        foreach (var athlete in sessions.GroupBy(x => x.AthleteUserId))
+        {
+            var added = 0;
+            var number = 0;
+            foreach (var s in athlete.OrderBy(x => x.At).ThenBy(x => x.Id))
+            {
+                number++;
+                if (await AddAsync(s.CoachId, s.AthleteUserId, PointsRules.SessionAttended, PointsReason.SessionAttended,
+                        $"session:{s.Id}", ct, atUtc: s.At) is not null)
+                    added += PointsRules.SessionAttended;
+                if (await AddAsync(s.CoachId, s.AthleteUserId, PointsRules.MilestoneFor(number), PointsReason.SessionMilestone,
+                        $"milestone:{number}", ct, note: $"Your {Ordinal(number)} session", atUtc: s.At) is { } m)
+                    added += m.Points;
+            }
+
+            result.Add((athlete.Key, athlete.First().Name, number, added));
+        }
+
+        if (apply) await db.SaveChangesAsync(ct);
+        else db.ChangeTracker.Clear();
+        return result;
     }
 
     public Task<int> BalanceAsync(Guid athleteUserId, CancellationToken ct) =>

@@ -114,4 +114,30 @@ public static class CoachTools
         Console.WriteLine($"POINTS  {"TOTAL",-28} {rows.Sum(x => x.App),12} {rows.Sum(x => Worth(x.App)),9:N0} {rows.Sum(x => x.Imported),11} {rows.Sum(x => Worth(x.App + x.Imported)),9:N0}");
         return 0;
     }
+
+    /// <summary>
+    /// <c>points-backfill(-dry-run)</c>: pays points for sessions attended in the app since launch
+    /// (see <see cref="PointsService.BackfillSessionsAsync"/>). The real run needs
+    /// <c>Points__Confirm=BACKFILL-POINTS</c>. Names only, no emails.
+    /// </summary>
+    public static async Task<int> PointsBackfillAsync(IServiceProvider services, bool apply, CancellationToken ct)
+    {
+        var config = services.GetRequiredService<IConfiguration>();
+        if (apply && config["Points:Confirm"] != "BACKFILL-POINTS")
+        {
+            Console.WriteLine("Refused: set Points__Confirm=BACKFILL-POINTS for the real run.");
+            return 2;
+        }
+
+        using var scope = services.CreateScope();
+        var points = scope.ServiceProvider.GetRequiredService<PointsService>();
+        var rows = await points.BackfillSessionsAsync(apply, ct);
+
+        Console.WriteLine(apply ? "=== POINTS BACKFILL ===" : "=== POINTS BACKFILL: DRY RUN (nothing is changed) ===");
+        foreach (var x in rows.OrderBy(x => x.Name))
+            Console.WriteLine($"POINTS  {x.Name,-28} {x.Sessions,3} sessions  +{x.NewPoints:N0} points");
+        Console.WriteLine($"POINTS  TOTAL {rows.Sum(x => x.Sessions)} sessions, +{rows.Sum(x => x.NewPoints):N0} points for {rows.Count(x => x.NewPoints > 0)} athletes");
+        Console.WriteLine(apply ? "Saved." : "Dry run only. Nothing was changed.");
+        return 0;
+    }
 }

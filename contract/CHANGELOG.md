@@ -22,7 +22,11 @@ athlete or Admin): `{ rules: [{ key, title, points, description }] }`.
 | Replies on at least 20 days of a month, paid on the 1st | 50 |
 | The coach's award | what she chooses |
 
-Points started from zero at release: earlier sessions do not count.
+Points count from the app's launch: every session attended in the app is paid (once) by the
+operator command `points-backfill`, dated when it was attended. Imported pre-app history never counts.
+
+**Parents** read their child's points with `X-Athlete-Id`: `GET /me/points`, `GET /me/points/history`
+and `GET /points/rules`. They can't read or write the child's reply (`/me/today` is 403 `PARENT_NOT_ALLOWED`).
 
 **Athlete:**
 - `GET /me/today` → `{ date, text, author, reply: { id, text, createdAtUtc, updatedAtUtc } | null, replyPoints }`.
@@ -66,8 +70,8 @@ Points started from zero at release: earlier sessions do not count.
   calling from Beyond Movement Today", and the link is `/athlete/today`.
 - `PointsEarned`: sent for coach awards, milestones and the monthly bonus. The link is `/athlete/points`.
 
-**Operator command** `points-preview` (read-only): shows what each athlete's earlier sessions
-would have been worth under the rules.
+**Operator commands:** `points-preview` (read-only, includes imported history for comparison);
+`points-backfill-dry-run` and `points-backfill` (needs `Points__Confirm=BACKFILL-POINTS`).
 
 ## The coach cancels a pending package request (soft delete)
 

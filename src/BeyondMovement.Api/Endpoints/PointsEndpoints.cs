@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BeyondMovement.Api.Parents;
 using BeyondMovement.Api.Points;
 using BeyondMovement.Api.Quotes;
 using BeyondMovement.Infrastructure;
@@ -128,6 +129,7 @@ public static class PointsEndpoints
     {
         // ------------------------------------------------------------ everyone signed in
         app.MapGet("/api/v1/points/rules", (ClaimsPrincipal _) => Results.Ok(new PointsRulesResponse(PointsRules.Rules)))
+            .ParentActsForAthlete()
             .WithTags("Points")
             .RequireAuthorization()
             .WithName("GetPointsRules")
@@ -163,7 +165,9 @@ public static class PointsEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
 
+        // Parents read their child's points (X-Athlete-Id); they never reply for them.
         me.MapGet("/points", MyPoints)
+            .ParentActsForAthlete()
             .WithName("GetMyPoints")
             .WithSummary("The athlete's points balance.")
             .Produces<MyPointsResponse>()
@@ -171,6 +175,7 @@ public static class PointsEndpoints
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
 
         me.MapGet("/points/history", MyHistory)
+            .ParentActsForAthlete()
             .WithName("GetMyPointsHistory")
             .WithSummary("Every line of the athlete's points, newest first, paged.")
             .WithDescription("Paged like GET /athletes (page from 1, pageSize default 20, at most 100).")
