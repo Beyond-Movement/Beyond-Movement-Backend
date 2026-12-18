@@ -21,7 +21,7 @@ namespace BeyondMovement.Api.Reports;
 /// cancellations and reschedules to the month they were made in.
 /// </para>
 /// </summary>
-public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
+public sealed class MonthlyReportReader(AppDbContext db, IClock clock, ReportExclusions exclusions)
 {
     /// <summary>An active package with this many sessions left, or fewer, is due for renewal.</summary>
     public const int RenewalThreshold = 1;
@@ -56,7 +56,7 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
             .SingleOrDefaultAsync(ct) ?? "Coach";
 
         var athletes = await (
-                from profile in db.AthleteProfiles.AsNoTracking()
+                from profile in exclusions.Profiles(db.AthleteProfiles.AsNoTracking())
                 join user in db.Users.AsNoTracking() on profile.UserId equals user.Id
                 where profile.CoachId == coachId && profile.DeletedAtUtc == null
                       && user.Status != UserStatus.Deleted
@@ -65,8 +65,8 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
         var names = athletes.ToDictionary(x => x.ProfileId, x => x.Name);
         string NameOf(Guid profileId) => names.GetValueOrDefault(profileId, "Former athlete");
 
-        // Imported history (before the app) is left out of the coach's report.
-        var sessions = await db.Sessions.AsNoTracking()
+        // Imported history (before the app) and test accounts are left out of the coach's report.
+        var sessions = await exclusions.Sessions(db.Sessions.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.ScheduledStartUtc >= fromUtc && x.ScheduledStartUtc < toUtc && !x.Imported)
             .Select(x => new SessionRow(
                 x.AthleteProfileId, x.ScheduledStartUtc, x.DurationMinutes, x.DeliveryType, x.Status,
@@ -75,19 +75,19 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
 
         var changes = await (
                 from change in db.SchedulingChanges.AsNoTracking()
-                join session in db.Sessions.AsNoTracking() on change.SessionId equals session.Id
+                join session in exclusions.Sessions(db.Sessions.AsNoTracking()) on change.SessionId equals session.Id
                 where session.CoachId == coachId && change.OccurredAtUtc >= fromUtc && change.OccurredAtUtc < toUtc
                 select new ChangeRow(session.AthleteProfileId, change.Type, change.ChangedBy, change.Late))
             .ToListAsync(ct);
 
-        var paid = await db.PackagePurchases.AsNoTracking()
+        var paid = await exclusions.Purchases(db.PackagePurchases.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasePaymentStatus.Paid
                         && x.PaidAtUtc >= fromUtc && x.PaidAtUtc < toUtc)
             .OrderBy(x => x.PaidAtUtc)
             .Select(x => new { x.AthleteProfileId, x.PackageName, x.PriceMinor, PaidAtUtc = x.PaidAtUtc!.Value })
             .ToListAsync(ct);
 
-        var pending = await db.PackagePurchases.AsNoTracking()
+        var pending = await exclusions.Purchases(db.PackagePurchases.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasePaymentStatus.Pending)
             .OrderBy(x => x.CreatedAtUtc)
             .Select(x => new { x.AthleteProfileId, x.PackageName, x.PriceMinor, x.CreatedAtUtc })
@@ -100,26 +100,26 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
             .Select(x => new ExpenseLine(x.IncurredOn, x.Title, x.AmountMinor))
             .ToListAsync(ct);
 
-        var activePackages = await db.PurchasedPackages.AsNoTracking()
+        var activePackages = await exclusions.Packages(db.PurchasedPackages.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasedPackageStatus.Active)
             .Select(x => new { x.AthleteProfileId, x.Name, Left = x.TotalSessions - x.UsedSessions })
             .ToListAsync(ct);
 
-        var everHadPackage = (await db.PurchasedPackages.AsNoTracking()
+        var everHadPackage = (await exclusions.Packages(db.PurchasedPackages.AsNoTracking())
                 .Where(x => x.CoachId == coachId)
                 .Select(x => x.AthleteProfileId)
                 .Distinct()
                 .ToListAsync(ct))
             .ToHashSet();
 
-        var bookedAhead = (await db.Sessions.AsNoTracking()
+        var bookedAhead = (await exclusions.Sessions(db.Sessions.AsNoTracking())
                 .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Scheduled && x.ScheduledStartUtc >= nowUtc)
                 .Select(x => x.AthleteProfileId)
                 .Distinct()
                 .ToListAsync(ct))
             .ToHashSet();
 
-        var observations = await db.ObservationRequests.AsNoTracking()
+        var observations = await exclusions.Observations(db.ObservationRequests.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < toUtc)
             .Select(x => x.Status)
             .ToListAsync(ct);
@@ -295,13 +295,13 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
         var fromUtc = window.FromUtc!.Value;
         var toUtc = window.ToUtc!.Value;
 
-        var attended = await db.Sessions.AsNoTracking()
+        var attended = await exclusions.Sessions(db.Sessions.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported
                         && x.ScheduledStartUtc >= fromUtc && x.ScheduledStartUtc < toUtc)
             .Select(x => new { x.AthleteProfileId, x.DurationMinutes })
             .ToListAsync(ct);
 
-        var paid = await db.PackagePurchases.AsNoTracking()
+        var paid = await exclusions.Purchases(db.PackagePurchases.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasePaymentStatus.Paid
                         && x.PaidAtUtc >= fromUtc && x.PaidAtUtc < toUtc)
             .Select(x => x.PriceMinor)
@@ -312,7 +312,7 @@ public sealed class MonthlyReportReader(AppDbContext db, IClock clock)
             .Where(x => x.CoachId == coachId && x.IncurredOn >= firstDay && x.IncurredOn <= lastDay)
             .SumAsync(x => x.AmountMinor, ct);
 
-        var newAthletes = await db.AthleteProfiles.AsNoTracking()
+        var newAthletes = await exclusions.Profiles(db.AthleteProfiles.AsNoTracking())
             .CountAsync(x => x.CoachId == coachId && x.DeletedAtUtc == null
                              && x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < toUtc, ct);
 

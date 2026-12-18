@@ -1,7 +1,6 @@
 ﻿using BeyondMovement.Api.Endpoints;
 using BeyondMovement.Api.Points;
 using BeyondMovement.Infrastructure;
-using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Modules.Finance.Domain;
 using BeyondMovement.Modules.Packages;
 using BeyondMovement.Modules.Packages.Contracts;
@@ -96,14 +95,10 @@ public sealed class PackagePurchaseService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.PurchasedPackages.Add(package);
         db.PackagePurchases.Add(purchase);
-        PointsEntry? bonus;
 
         try
         {
             await db.SaveChangesAsync(ct);
-
-            // Every 3rd paid package earns a bonus, committed with the sale.
-            bonus = await points.PackagePaidAsync(purchase, ct);
             await audit.WriteAsync(
                 "PackagePurchased",
                 actorUserId,
@@ -119,8 +114,6 @@ public sealed class PackagePurchaseService(
             await transaction.RollbackAsync(ct);
             return Result<PurchasedPackageResponse>.Failure(PackageErrors.ActivePackageExists);
         }
-
-        if (bonus is not null) await pointsNotifications.EarnedAsync([bonus], ct);
 
         // The purchase this just created carries the snapshot, so the card comes back without
         // a second query - and is provably the same list that was written.
@@ -146,6 +139,9 @@ public sealed class PackagePurchaseService(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
+
+        // Closing a package ends it, which may complete the athlete's 3rd, 6th … finished package.
+        var bonus = await points.PackageEndedAsync(package, ct);
         await audit.WriteAsync(
             "PackageClosed",
             actorUserId,
@@ -153,6 +149,7 @@ public sealed class PackagePurchaseService(
             $"used={package.UsedSessions} remaining={package.RemainingSessions}",
             ct);
         await transaction.CommitAsync(ct);
+        if (bonus is not null) await pointsNotifications.EarnedAsync([bonus], ct);
 
         return Result<PurchasedPackageResponse>.Success(
             package.ToResponse(await features.ForAsync(package.Id, ct)));

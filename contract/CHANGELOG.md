@@ -7,6 +7,32 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-18: points rules from the coach's review; test accounts
+
+**Package bonus, changed.** 1,500 points for every **3rd finished** package (3rd, 6th, 9th …): a
+package counts when it ends, either used up or closed early. Counting starts with the package each
+athlete had on 2026-12-18; packages that ended before then never count. Free, sponsored and
+imported packages don't count. (It was "every 3rd paid package".) The rule's description is now
+"Every 3 packages you finish: your 3rd, 6th, 9th and so on."
+
+**Monthly bonus rule.** Its title is now "Reply to Beyond Movement Today for 20 days per month" and
+its `description` is an empty string: show no description when it is empty.
+
+**Every point is told.** A `PointsEarned` notification now also follows a reply to Beyond Movement
+Today (20) and an attended session (50), as it already did for awards, the package bonus and the
+monthly bonus. Parents get copies as before.
+
+**No catch-up at launch.** Points count from launch; the `points-preview`, `points-backfill-dry-run`
+and `points-backfill` operator commands are removed.
+
+**`GET /today-replies`**: each reply gains `repliesThisMonth` (additive), the athlete's days replied
+this month.
+
+**Test accounts.** Athletes listed in the server setting `Reports__ExcludedAthleteEmails` are left
+out of Finance (`GET /finance/summary`, and `GET /purchases` unless `athleteId` names them), the
+dashboard's figures (`GET /dashboard/admin` statistics) and the monthly report. They use the app as
+normal and still appear on the coach's schedule and their own profile.
+
 ## 2026-12-18: the athlete's reply streak
 
 `GET /me/points` returns two new fields (additive):

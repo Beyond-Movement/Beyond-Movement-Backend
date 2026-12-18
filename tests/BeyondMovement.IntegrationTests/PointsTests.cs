@@ -34,7 +34,7 @@ public sealed class PointsApiFactory : ApiFactory
 
 /// <summary>
 /// Points: replies to "Beyond Movement Today" (20, once a day), attended sessions (50), every 3rd
-/// paid package (1,500), the monthly reply bonus, the coach's awards, the 9:00
+/// finished package (1,500), the monthly reply bonus, the coach's awards, the 9:00
 /// notification and the shop the coach stocks.
 /// </summary>
 public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<PointsApiFactory>
@@ -111,6 +111,8 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         var history = await HistoryAsync(athlete);
         var line = Assert.Single(history);
         Assert.Equal("TodayReply", line.GetProperty("reason").GetString());
+        Assert.Single(await WithDbAsync(db => db.Notifications
+            .Where(x => x.RecipientUserId == athleteId && x.Type == NotificationType.PointsEarned).ToListAsync()));
         Assert.Equal(20, line.GetProperty("points").GetInt32());
 
         var days = await admin.GetFromJsonAsync<JsonElement>("/api/v1/today-replies");
@@ -245,49 +247,106 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
 
         Assert.Equal(50, await BalanceAsync(athlete));
         Assert.Equal("SessionAttended", Assert.Single(await HistoryAsync(athlete)).GetProperty("reason").GetString());
+        var told = Assert.Single(await WithDbAsync(db => db.Notifications
+            .Where(x => x.RecipientUserId == athleteId && x.Type == NotificationType.PointsEarned).ToListAsync()));
+        Assert.Equal("You earned 50 points", told.Title);
     }
 
     [Fact]
-    public async Task The_3rd_paid_package_earns_1500_whichever_way_it_was_paid_and_free_ones_do_not_count()
+    public async Task The_3rd_finished_package_earns_1500_and_packages_that_ended_before_do_not_count()
     {
         var (athleteId, athlete) = await AthleteAsync();
         var admin = await AdminAsync();
+        var profileId = await WithDbAsync(db => db.AthleteProfiles.Where(x => x.UserId == athleteId).Select(x => x.Id).SingleAsync());
         var paidOption = await OptionAsync(admin, 400_000);
         var freeOption = await OptionAsync(admin, 0);
 
-        // Two packages Nanno recorded herself, and one free one in between.
+        async Task SellAsync(Guid option) =>
+            (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = option })).EnsureSuccessStatusCode();
+
+        // One that ended before points counted packages: it has no end date.
+        await SellAsync(paidOption);
+        await CloseActivePackageAsync(admin, athleteId);
+        await WithDbAsync(db => db.Database.ExecuteSqlAsync(
+            $"""update "PurchasedPackages" set "EndedAtUtc" = null where "AthleteProfileId" = {profileId}"""));
+
+        // Two paid ones end (closed), and a free one in between doesn't count.
         for (var i = 0; i < 2; i++)
         {
-            (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = paidOption })).EnsureSuccessStatusCode();
+            await SellAsync(paidOption);
             await CloseActivePackageAsync(admin, athleteId);
         }
-        (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = freeOption })).EnsureSuccessStatusCode();
+        await SellAsync(freeOption);
         await CloseActivePackageAsync(admin, athleteId);
         Assert.Equal(0, await BalanceAsync(athlete));
 
-        // The third paid one: the athlete asks for it, and Nanno marks it paid (twice, a double tap).
-        var selected = await athlete.PostAsJsonAsync("/api/v1/me/purchases", new { packageOptionId = paidOption });
-        Assert.Equal(HttpStatusCode.Created, selected.StatusCode);
-        var purchaseId = (await selected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        (await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null)).EnsureSuccessStatusCode();
-        (await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null)).EnsureSuccessStatusCode();
-
-        Assert.Equal(1500, await BalanceAsync(athlete));
-        var bonus = Assert.Single(await HistoryAsync(athlete));
-        Assert.Equal("PackagesBonus", bonus.GetProperty("reason").GetString());
-        Assert.Equal("Your 3rd package", bonus.GetProperty("note").GetString());
-        Assert.True(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == athleteId && x.Type == NotificationType.PointsEarned)));
-
-        // The 4th and 5th earn nothing more.
-        for (var i = 0; i < 2; i++)
+        // The third paid one ends by being used up: its last session.
+        var oneSession = await admin.PostAsJsonAsync("/api/v1/package-options", new
         {
-            await CloseActivePackageAsync(admin, athleteId);
-            (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = paidOption })).EnsureSuccessStatusCode();
-        }
-        Assert.Equal(1500, await BalanceAsync(athlete));
+            name = $"Points single {Guid.NewGuid():N}", sessions = 1, defaultPriceMinor = 100_000L,
+            features = Features.Open("Weekly video call")
+        });
+        oneSession.EnsureSuccessStatusCode();
+        await SellAsync((await oneSession.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
 
-        var view = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{athleteId}/points");
-        Assert.Equal(1500, view.GetProperty("balance").GetInt32());
+        var start = DateTime.UtcNow.AddMinutes(-5);
+        var created = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(1),
+            deliveryType = "Online", locationOrPlatform = "Zoom"
+        });
+        var sessionId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" })).EnsureSuccessStatusCode();
+
+        Assert.Equal(50 + 1500, await BalanceAsync(athlete));
+        var bonus = (await HistoryAsync(athlete)).Single(x => x.GetProperty("reason").GetString() == "PackagesBonus");
+        Assert.Equal("Your 3rd package", bonus.GetProperty("note").GetString());
+        Assert.True(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == athleteId
+            && x.Type == NotificationType.PointsEarned && x.Title == "You earned 1,500 points")));
+
+        // Closing a used-up package again changes nothing.
+        var usedUp = await WithDbAsync(db => db.PurchasedPackages.Where(x => x.AthleteProfileId == profileId)
+            .OrderByDescending(x => x.CreatedAtUtc).Select(x => x.Id).FirstAsync());
+        await admin.PostAsync($"/api/v1/packages/{usedUp}/close", null);
+        Assert.Equal(50 + 1500, await BalanceAsync(athlete));
+    }
+
+    [Fact]
+    public async Task A_test_account_is_left_out_of_finance_and_the_dashboard()
+    {
+        var (athleteId, email) = await factory.NewAthleteAsync();
+        var admin = await AdminAsync();
+        await AttendOneSessionAsync(admin, athleteId);
+
+        async Task<(long Income, int Sessions, bool Listed, bool OnProfile)> ReadAsync()
+        {
+            var summary = await admin.GetFromJsonAsync<JsonElement>("/api/v1/finance/summary?period=AllTime");
+            var dashboard = await admin.GetFromJsonAsync<JsonElement>("/api/v1/dashboard/admin?period=AllTime");
+            var list = await admin.GetFromJsonAsync<JsonElement>("/api/v1/purchases?pageSize=100");
+            var mine = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/purchases?athleteId={athleteId}");
+            return (summary.GetProperty("incomeMinor").GetInt64(),
+                dashboard.GetProperty("statistics").GetProperty("attendedSessions").GetInt32(),
+                list.GetProperty("items").EnumerateArray().Any(x => x.GetProperty("athleteUserId").GetGuid() == athleteId),
+                mine.GetProperty("items").GetArrayLength() > 0);
+        }
+
+        var before = await ReadAsync();
+        Assert.True(before.Listed);
+
+        var config = factory.Services.GetRequiredService<IConfiguration>();
+        config[BeyondMovement.Api.Reports.ReportExclusions.EmailsKey] = email.ToUpperInvariant();
+        try
+        {
+            var after = await ReadAsync();
+            Assert.Equal(before.Income - 400_000, after.Income);
+            Assert.Equal(before.Sessions - 1, after.Sessions);
+            Assert.False(after.Listed);
+            Assert.True(after.OnProfile);
+        }
+        finally
+        {
+            config[BeyondMovement.Api.Reports.ReportExclusions.EmailsKey] = "";
+        }
     }
 
     // ------------------------------------------------------------------ coach awards
@@ -383,65 +442,6 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         Assert.Equal(HttpStatusCode.Forbidden, (await athlete.GetAsync("/api/v1/shop-items")).StatusCode);
     }
 
-    [Fact]
-    public async Task What_happened_since_launch_is_paid_once_and_imported_sessions_are_not()
-    {
-        var (athleteId, athlete) = await AthleteAsync();
-        var admin = await AdminAsync();
-        var (coachId, profileId) = await WithDbAsync(async db => (
-            await db.Users.Where(x => x.Id == athleteId).Select(x => x.CoachId).SingleAsync(),
-            await db.AthleteProfiles.Where(x => x.UserId == athleteId).Select(x => x.Id).SingleAsync()));
-
-        // Three packages paid in the app.
-        var option = await OptionAsync(admin, 400_000);
-        for (var i = 0; i < 3; i++)
-        {
-            if (i > 0) await CloseActivePackageAsync(admin, athleteId);
-            (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = option })).EnsureSuccessStatusCode();
-        }
-
-        // Twelve sessions attended in the app, one imported from before the app, one follow-up call.
-        await WithDbAsync(async db =>
-        {
-            var start = DateTime.UtcNow.AddDays(-20);
-            for (var i = 0; i < 14; i++)
-            {
-                var at = start.AddDays(i);
-                var session = i == 13
-                    ? BeyondMovement.Modules.Scheduling.Domain.Session.CreateFollowUpCall(coachId, profileId, at, 30, at.AddDays(-1))
-                    : BeyondMovement.Modules.Scheduling.Domain.Session.CreateManual(coachId, profileId, at, at.AddHours(1),
-                        BeyondMovement.Modules.Scheduling.Domain.DeliveryType.Online, "Zoom", at.AddDays(-1));
-                if (i == 12) session.MarkImported();
-                session.Resolve(BeyondMovement.Modules.Scheduling.Domain.SessionStatus.Attended, 0, coachId, at.AddHours(1));
-                db.Sessions.Add(session);
-            }
-
-            // As if all of it happened before points began.
-            db.PointsEntries.RemoveRange(db.PointsEntries.Where(x => x.AthleteUserId == athleteId));
-            return await db.SaveChangesAsync();
-        });
-        Assert.Equal(0, await BalanceAsync(athlete));
-
-        async Task<BackfillRow> BackfillAsync(bool apply)
-        {
-            using var scope = factory.Services.CreateScope();
-            var rows = await scope.ServiceProvider.GetRequiredService<PointsService>().BackfillAsync(apply, CancellationToken.None);
-            return rows.Single(x => x.AthleteUserId == athleteId);
-        }
-
-        var dry = await BackfillAsync(apply: false);
-        Assert.Equal((12, 3, 12 * 50 + 1500), (dry.Sessions, dry.PaidPackages, dry.NewPoints));
-        Assert.Equal(0, await BalanceAsync(athlete));
-        Assert.Equal(12 * 50 + 1500, (await BackfillAsync(apply: true)).NewPoints);
-        Assert.Equal(0, (await BackfillAsync(apply: true)).NewPoints);
-        Assert.Equal(12 * 50 + 1500, await BalanceAsync(athlete));
-
-        var history = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/points/history?pageSize=50");
-        var lines = history.GetProperty("items").EnumerateArray().ToList();
-        Assert.Equal(13, lines.Count);
-        Assert.Equal("Your 3rd package", lines.Single(x => x.GetProperty("reason").GetString() == "PackagesBonus").GetProperty("note").GetString());
-    }
-
     // ------------------------------------------------------------------ trial for a few athletes first
 
     private async Task AttendOneSessionAsync(HttpClient admin, Guid athleteId)
@@ -501,12 +501,6 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
                 new { athleteUserIds = new[] { otherId }, points = 10, reason = "Early" })).StatusCode);
             Assert.False((await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{otherId}/points")).GetProperty("enabled").GetBoolean());
             Assert.True((await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{trialId}/points")).GetProperty("enabled").GetBoolean());
-
-            // The launch backfill refuses until the trial is over.
-            var config = factory.Services.GetRequiredService<IConfiguration>();
-            config["Points:Confirm"] = "BACKFILL-POINTS";
-            Assert.Equal(2, await BeyondMovement.Api.Operations.CoachTools.PointsBackfillAsync(factory.Services, apply: true, CancellationToken.None));
-            config["Points:Confirm"] = "";
         }
         finally
         {
