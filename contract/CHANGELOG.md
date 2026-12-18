@@ -7,6 +7,13 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-18: Guru description
+
+The `MonthlyReplies` rule ("Beyond Movement Today Guru") has a description again: "Record 20
+Beyond Movement Today responses a month." Text only.
+
+---
+
 ## 2026-12-18: points names from the coach
 
 Text only; no field changes. The rule titles in `GET /points/rules` and the entry titles in the
