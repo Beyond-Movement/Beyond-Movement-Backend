@@ -7,6 +7,14 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-19: tokens, not points, in user-facing text
+
+Text only; no field or code changes (fields keep their `points` names). Points notifications are
+titled "You earned N tokens"; the Above & Beyond rule says "Your coach can give you tokens…"; the
+`POINTS_NOT_AVAILABLE` message reads "Tokens are not available yet."
+
+---
+
 ## 2026-12-18: morning call says tokens
 
 The 9:00 Beyond Movement Today notification's body is now "Come share your response and earn
