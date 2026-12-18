@@ -7,6 +7,24 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-18: points names from the coach
+
+Text only; no field changes. The rule titles in `GET /points/rules` and the entry titles in the
+points history are now the coach's names:
+
+| Reason | Title |
+|---|---|
+| `TodayReply` | Beyond Movement Today |
+| `SessionAttended` | From Mind To Body - Weekly Dose |
+| `MonthlyReplies` | Beyond Movement Today Guru (rule description stays empty) |
+| `PackagesBonus` | From Mind To Body - Consistently! |
+| `CoachAward` | Above & Beyond |
+
+The package rule's description is now "Every 3 packages you finish (finish, not buy): your 3rd,
+6th, 9th and so on."
+
+---
+
 ## 2026-12-18: points rules from the coach's review; test accounts
 
 **Package bonus, changed.** 1,500 points for every **3rd finished** package (3rd, 6th, 9th …): a

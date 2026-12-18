@@ -128,6 +128,23 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
     }
 
     [Fact]
+    public async Task The_rules_carry_the_coachs_names()
+    {
+        var (_, client) = await AthleteAsync();
+        var rules = await client.GetFromJsonAsync<JsonElement>("/api/v1/points/rules");
+        var titles = rules.GetProperty("rules").EnumerateArray()
+            .ToDictionary(x => x.GetProperty("key").GetString()!, x => x);
+
+        Assert.Equal("Beyond Movement Today", titles["TodayReply"].GetProperty("title").GetString());
+        Assert.Equal("From Mind To Body - Weekly Dose", titles["SessionAttended"].GetProperty("title").GetString());
+        Assert.Equal("Beyond Movement Today Guru", titles["MonthlyReplies"].GetProperty("title").GetString());
+        Assert.Equal("", titles["MonthlyReplies"].GetProperty("description").GetString());
+        Assert.Equal("From Mind To Body - Consistently!", titles["PackagesBonus"].GetProperty("title").GetString());
+        Assert.Contains("finish, not buy", titles["PackagesBonus"].GetProperty("description").GetString());
+        Assert.Equal("Above & Beyond", titles["CoachAward"].GetProperty("title").GetString());
+    }
+
+    [Fact]
     public void A_streak_counts_days_in_a_row_up_to_today_or_yesterday()
     {
         var today = new DateOnly(2026, 12, 18);
@@ -164,7 +181,9 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         await PayNovemberAsync();
 
         Assert.Equal(50, await BalanceAsync(twentyClient));
-        Assert.Equal("MonthlyReplies", Assert.Single(await HistoryAsync(twentyClient)).GetProperty("reason").GetString());
+        var entry = Assert.Single(await HistoryAsync(twentyClient));
+        Assert.Equal("MonthlyReplies", entry.GetProperty("reason").GetString());
+        Assert.Equal("Beyond Movement Today Guru", entry.GetProperty("title").GetString());
         Assert.Equal(0, await BalanceAsync(nineteenClient));
         Assert.True(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == twenty && x.Type == NotificationType.PointsEarned)));
     }

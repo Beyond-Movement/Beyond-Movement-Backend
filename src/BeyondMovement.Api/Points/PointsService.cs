@@ -34,14 +34,14 @@ public static class PointsRules
 
     public static readonly IReadOnlyList<PointsRule> Rules =
     [
-        new("TodayReply", "Reply to Beyond Movement Today", TodayReply,
+        new("TodayReply", "Beyond Movement Today", TodayReply,
             "Share your response to the day's Beyond Movement Today. Once a day, on the day itself."),
-        new("SessionAttended", "Attend a session", SessionAttended,
+        new("SessionAttended", "From Mind To Body - Weekly Dose", SessionAttended,
             "Every session you attend with your coach."),
-        new("MonthlyReplies", $"Reply to Beyond Movement Today for {MonthlyReplyTarget} days per month", MonthlyReplies, ""),
-        new("PackagesBonus", $"Every {PackagesEvery} packages", PackagesBonus,
-            $"Every {PackagesEvery} packages you finish: your 3rd, 6th, 9th and so on."),
-        new("CoachAward", "From your coach", 0,
+        new("MonthlyReplies", "Beyond Movement Today Guru", MonthlyReplies, ""),
+        new("PackagesBonus", "From Mind To Body - Consistently!", PackagesBonus,
+            $"Every {PackagesEvery} packages you finish (finish, not buy): your 3rd, 6th, 9th and so on."),
+        new("CoachAward", "Above & Beyond", 0,
             "Your coach can give you points for effort, progress and great moments.")
     ];
 }
@@ -186,7 +186,7 @@ public sealed class PointsNotifications(NotificationPublisher publisher)
             $"You earned {x.Points:N0} points",
             x.Reason switch
             {
-                PointsReason.CoachAward => x.Note ?? "From your coach.",
+                PointsReason.CoachAward => x.Note ?? "Above & Beyond.",
                 PointsReason.PackagesBonus => $"{x.Note}: thank you!",
                 PointsReason.MonthlyReplies => $"For replying to Beyond Movement Today on {PointsRules.MonthlyReplyTarget} days or more last month.",
                 PointsReason.SessionAttended => "For attending your session.",
