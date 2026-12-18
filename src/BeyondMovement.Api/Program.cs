@@ -340,6 +340,7 @@ builder.Services.AddScoped<SchedulingChangeNotificationJob>();
 builder.Services.AddScoped<SessionReminderJob>();
 builder.Services.AddScoped<AthleteBroadcasts>();
 builder.Services.AddScoped<WeeklyBookingReminderJob>();
+builder.Services.AddScoped<PointsAccess>();
 builder.Services.AddScoped<PointsService>();
 builder.Services.AddScoped<PointsNotifications>();
 builder.Services.AddScoped<DailyTodayNotificationJob>();

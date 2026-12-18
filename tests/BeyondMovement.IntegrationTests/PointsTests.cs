@@ -7,6 +7,7 @@ using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Modules.Notifications.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BeyondMovement.IntegrationTests;
@@ -15,6 +16,8 @@ namespace BeyondMovement.IntegrationTests;
 public sealed class PointsApiFactory : ApiFactory
 {
     private int _counter;
+
+    public void SetPilot(string? emails) => Services.GetRequiredService<IConfiguration>()[PointsAccess.PilotEmailsKey] = emails ?? "";
 
     public async Task<(Guid UserId, string Email)> NewAthleteAsync()
     {
@@ -433,5 +436,81 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         var lines = history.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(13, lines.Count);
         Assert.Equal("Your 3rd package", lines.Single(x => x.GetProperty("reason").GetString() == "PackagesBonus").GetProperty("note").GetString());
+    }
+
+    // ------------------------------------------------------------------ trial for a few athletes first
+
+    private async Task AttendOneSessionAsync(HttpClient admin, Guid athleteId)
+    {
+        var profileId = await WithDbAsync(db => db.AthleteProfiles.Where(x => x.UserId == athleteId).Select(x => x.Id).SingleAsync());
+        (await admin.PostAsJsonAsync($"/api/v1/athletes/{athleteId}/packages", new { packageOptionId = await OptionAsync(admin, 400_000) }))
+            .EnsureSuccessStatusCode();
+        var start = DateTime.UtcNow.AddMinutes(-5);
+        var created = await admin.PostAsJsonAsync("/api/v1/sessions/manual", new
+        {
+            athleteProfileId = profileId, startUtc = start, endUtc = start.AddHours(1),
+            deliveryType = "Online", locationOrPlatform = "Zoom"
+        });
+        var sessionId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" })).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task While_points_are_tried_only_the_trial_athletes_see_earn_and_are_called()
+    {
+        var (trialId, trialEmail) = await factory.NewAthleteAsync();
+        var (otherId, otherEmail) = await factory.NewAthleteAsync();
+        var trial = await SignInAsync(trialEmail, AthleteApiFactory.AthletePassword);
+        var other = await SignInAsync(otherEmail, AthleteApiFactory.AthletePassword);
+        var admin = await AdminAsync();
+
+        factory.SetPilot($" {trialEmail.ToUpperInvariant()} , someone@nowhere.test");
+        try
+        {
+            Assert.True((await trial.GetFromJsonAsync<JsonElement>("/api/v1/me/points")).GetProperty("enabled").GetBoolean());
+            Assert.False((await other.GetFromJsonAsync<JsonElement>("/api/v1/me/points")).GetProperty("enabled").GetBoolean());
+
+            // Replying.
+            Assert.Equal(HttpStatusCode.OK, (await trial.PutAsJsonAsync("/api/v1/me/today/reply", new { text = "Ready." })).StatusCode);
+            var refused = await other.PutAsJsonAsync("/api/v1/me/today/reply", new { text = "Ready." });
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Contains("POINTS_NOT_AVAILABLE", await refused.Content.ReadAsStringAsync());
+
+            // Sessions.
+            await AttendOneSessionAsync(admin, trialId);
+            await AttendOneSessionAsync(admin, otherId);
+            Assert.Equal(20 + 50, await BalanceAsync(trial));
+            Assert.Equal(0, await BalanceAsync(other));
+
+            // The 9:00 call.
+            using (var scope = factory.Services.CreateScope())
+                await scope.ServiceProvider.GetRequiredService<DailyTodayNotificationJob>().RunAsync(CancellationToken.None);
+            Assert.True(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == trialId && x.Type == NotificationType.BeyondMovementToday)));
+            Assert.False(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == otherId && x.Type == NotificationType.BeyondMovementToday)));
+
+            // Nanno sees and gives points to the trial athletes only.
+            var list = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/points/athletes")).EnumerateArray()
+                .Select(x => x.GetProperty("athleteUserId").GetGuid()).ToList();
+            Assert.Contains(trialId, list);
+            Assert.DoesNotContain(otherId, list);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync("/api/v1/points/awards",
+                new { athleteUserIds = new[] { otherId }, points = 10, reason = "Early" })).StatusCode);
+            Assert.False((await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{otherId}/points")).GetProperty("enabled").GetBoolean());
+            Assert.True((await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{trialId}/points")).GetProperty("enabled").GetBoolean());
+
+            // The launch backfill refuses until the trial is over.
+            var config = factory.Services.GetRequiredService<IConfiguration>();
+            config["Points:Confirm"] = "BACKFILL-POINTS";
+            Assert.Equal(2, await BeyondMovement.Api.Operations.CoachTools.PointsBackfillAsync(factory.Services, apply: true, CancellationToken.None));
+            config["Points:Confirm"] = "";
+        }
+        finally
+        {
+            factory.SetPilot(null);
+        }
+
+        // Launch: everyone.
+        Assert.True((await other.GetFromJsonAsync<JsonElement>("/api/v1/me/points")).GetProperty("enabled").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await other.PutAsJsonAsync("/api/v1/me/today/reply", new { text = "Ready." })).StatusCode);
     }
 }

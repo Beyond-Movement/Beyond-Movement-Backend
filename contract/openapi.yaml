@@ -1748,7 +1748,8 @@ paths:
       summary: Reply to today's Beyond Movement Today, or edit today's reply.
       description: 'Only the coach reads it. The first reply of the day earns 20 points
         (pointsEarned: 20); editing it earns nothing more (pointsEarned: 0). text
-        is required, up to 1000 characters.'
+        is required, up to 1000 characters. 403 POINTS_NOT_AVAILABLE while points
+        are being tried by a few athletes and this athlete is not one of them.'
       operationId: SaveMyTodayReply
       requestBody:
         content:
@@ -1787,7 +1788,10 @@ paths:
     get:
       tags:
       - Points
-      summary: The athlete's points balance.
+      summary: The athlete's points balance, and whether they have points yet.
+      description: 'enabled is false while points are being tried by a few athletes
+        first and this athlete is not one of them: show no points tile, points page
+        or reply button. Once points launch it is true for everyone.'
       operationId: GetMyPoints
       responses:
         '200':
@@ -7984,6 +7988,7 @@ components:
           - PARENT_NOT_FOUND
           - PARENT_ONLY
           - PASSWORD_NOT_SET
+          - POINTS_NOT_AVAILABLE
           - PROFILE_ALREADY_COMPLETED
           - PURCHASE_ALREADY_PAID
           - PURCHASE_CANCELLED
@@ -8157,6 +8162,7 @@ components:
       - currentStreak
       - repliesThisMonth
       - lastReplyOn
+      - enabled
       type: object
       properties:
         balance:
@@ -8173,6 +8179,8 @@ components:
           - 'null'
           - string
           format: date
+        enabled:
+          type: boolean
     AthletePointsSummaryResponse:
       required:
       - athleteUserId
@@ -9460,11 +9468,14 @@ components:
     MyPointsResponse:
       required:
       - balance
+      - enabled
       type: object
       properties:
         balance:
           type: integer
           format: int32
+        enabled:
+          type: boolean
     MyTodayResponse:
       required:
       - date

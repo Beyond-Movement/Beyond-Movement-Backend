@@ -31,7 +31,11 @@ public sealed record SaveTodayReplyRequest(string? Text);
 /// <param name="PointsEarned">20 for the day's first reply, 0 for an edit.</param>
 public sealed record TodayReplySavedResponse(TodayReplyResponse Reply, int PointsEarned, int Balance);
 
-public sealed record MyPointsResponse(int Balance);
+/// <param name="Enabled">
+/// False while points are tried by a few athletes first and this athlete is not one of them: the
+/// app shows no points screens or reply button. True for everyone once points launch.
+/// </param>
+public sealed record MyPointsResponse(int Balance, bool Enabled);
 
 /// <param name="Title">A label for the line, ready to show.</param>
 /// <param name="Note">The coach's reason for an award, or detail such as "Your 12th session".</param>
@@ -46,7 +50,8 @@ public sealed record TodayRepliesDayResponse(DateOnly Date, string Text, int Rep
 public sealed record AthletePointsSummaryResponse(
     Guid AthleteUserId, string Name, int Balance, int CurrentStreak, int RepliesThisMonth, DateOnly? LastReplyOn);
 
-public sealed record AthletePointsResponse(int Balance, int CurrentStreak, int RepliesThisMonth, DateOnly? LastReplyOn);
+/// <param name="Enabled">Whether this athlete has points yet (see <see cref="MyPointsResponse"/>).</param>
+public sealed record AthletePointsResponse(int Balance, int CurrentStreak, int RepliesThisMonth, DateOnly? LastReplyOn, bool Enabled);
 
 public sealed record AwardPointsRequest(IReadOnlyList<Guid>? AthleteUserIds, int Points, string? Reason);
 
@@ -119,6 +124,9 @@ public static class PointsEndpoints
     private static readonly Error ShopItemNotFound =
         new(ApiErrorCodes.ShopItemNotFound, "No such item.", StatusCodes.Status404NotFound);
 
+    private static readonly Error PointsNotAvailable =
+        new(ApiErrorCodes.PointsNotAvailable, "Points are not available yet.", StatusCodes.Status403Forbidden);
+
     private static readonly Error AthleteNotFound =
         new(ApiErrorCodes.AthleteNotFound, "No such athlete.", StatusCodes.Status404NotFound);
 
@@ -159,7 +167,8 @@ public static class PointsEndpoints
             .WithDescription(
                 "Only the coach reads it. The first reply of the day earns 20 points " +
                 "(pointsEarned: 20); editing it earns nothing more (pointsEarned: 0). text is " +
-                "required, up to 1000 characters.")
+                "required, up to 1000 characters. 403 POINTS_NOT_AVAILABLE while points are being " +
+                "tried by a few athletes and this athlete is not one of them.")
             .Produces<TodayReplySavedResponse>()
             .ProducesValidationProblem()
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
@@ -169,7 +178,11 @@ public static class PointsEndpoints
         me.MapGet("/points", MyPoints)
             .ParentActsForAthlete()
             .WithName("GetMyPoints")
-            .WithSummary("The athlete's points balance.")
+            .WithSummary("The athlete's points balance, and whether they have points yet.")
+            .WithDescription(
+                "enabled is false while points are being tried by a few athletes first and this " +
+                "athlete is not one of them: show no points tile, points page or reply button. " +
+                "Once points launch it is true for everyone.")
             .Produces<MyPointsResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
@@ -303,13 +316,14 @@ public static class PointsEndpoints
 
     private static async Task<IResult> SaveReply(
         SaveTodayReplyRequest request, IValidator<SaveTodayReplyRequest> validator,
-        DailyQuotes daily, PointsService points, AppDbContext db, IClock clock,
+        DailyQuotes daily, PointsService points, PointsAccess access, AppDbContext db, IClock clock,
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
 
         if (!principal.TryGetIdentity(out var userId, out var coachId)) return Results.Unauthorized();
+        if (!await access.IsOnAsync(userId, ct)) return PointsNotAvailable.ToProblem(http);
 
         var today = await daily.TodayAsync(coachId, ct);
         var reply = await db.TodayReplies.SingleOrDefaultAsync(x => x.AthleteUserId == userId && x.Date == today.Date, ct);
@@ -347,10 +361,11 @@ public static class PointsEndpoints
         return Results.Ok(new TodayReplySavedResponse(ToResponse(reply), earned, await points.BalanceAsync(userId, ct)));
     }
 
-    private static async Task<IResult> MyPoints(PointsService points, ClaimsPrincipal principal, CancellationToken ct)
+    private static async Task<IResult> MyPoints(
+        PointsService points, PointsAccess access, ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out var userId, out _)) return Results.Unauthorized();
-        return Results.Ok(new MyPointsResponse(await points.BalanceAsync(userId, ct)));
+        return Results.Ok(new MyPointsResponse(await points.BalanceAsync(userId, ct), await access.IsOnAsync(userId, ct)));
     }
 
     private static async Task<IResult> MyHistory(
@@ -405,11 +420,13 @@ public static class PointsEndpoints
     }
 
     private static async Task<IResult> AthletesPoints(
-        PointsService points, AppDbContext db, ClaimsPrincipal principal, CancellationToken ct)
+        PointsService points, PointsAccess access, AppDbContext db, ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
 
-        var athletes = await db.Users.AsNoTracking()
+        // While points are being tried, only the trial athletes are listed, so nobody is given
+        // points they cannot see yet.
+        var athletes = await access.OnlyOn(db.Users.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Role == UserRole.Athlete
                         && (x.Status == UserStatus.Active || x.Status == UserStatus.Paused))
             .Select(x => new { x.Id, Name = x.FullName ?? x.Email })
@@ -435,15 +452,16 @@ public static class PointsEndpoints
     }
 
     private static async Task<IResult> AthletePoints(
-        Guid athleteId, PointsService points, AppDbContext db, ClaimsPrincipal principal, HttpContext http,
-        CancellationToken ct)
+        Guid athleteId, PointsService points, PointsAccess access, AppDbContext db, ClaimsPrincipal principal,
+        HttpContext http, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
         if (!await IsCoachsAthleteAsync(db, coachId, athleteId, ct)) return AthleteNotFound.ToProblem(http);
 
         var streak = (await points.StreaksAsync(coachId, [athleteId], ct))[athleteId];
         return Results.Ok(new AthletePointsResponse(
-            await points.BalanceAsync(athleteId, ct), streak.CurrentStreak, streak.RepliesThisMonth, streak.LastReplyOn));
+            await points.BalanceAsync(athleteId, ct), streak.CurrentStreak, streak.RepliesThisMonth, streak.LastReplyOn,
+            await access.IsOnAsync(athleteId, ct)));
     }
 
     private static async Task<IResult> AthleteHistory(
@@ -457,7 +475,7 @@ public static class PointsEndpoints
 
     private static async Task<IResult> Award(
         AwardPointsRequest request, IValidator<AwardPointsRequest> validator, PointsService points,
-        PointsNotifications notifications, AppDbContext db, IAuditLogger audit,
+        PointsAccess access, PointsNotifications notifications, AppDbContext db, IAuditLogger audit,
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
@@ -466,7 +484,8 @@ public static class PointsEndpoints
         if (!principal.TryGetIdentity(out var actorId, out var coachId)) return Results.Unauthorized();
 
         var ids = request.AthleteUserIds!.Distinct().ToList();
-        var known = await db.Users.AsNoTracking()
+        // An athlete who doesn't have points yet (while they are being tried) is treated as unknown.
+        var known = await access.OnlyOn(db.Users.AsNoTracking())
             .CountAsync(x => ids.Contains(x.Id) && x.CoachId == coachId && x.Role == UserRole.Athlete, ct);
         if (known != ids.Count) return AthleteNotFound.ToProblem(http);
 

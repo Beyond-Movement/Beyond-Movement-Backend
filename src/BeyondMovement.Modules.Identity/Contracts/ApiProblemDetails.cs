@@ -142,6 +142,9 @@ public static class ApiErrorCodes
     /// <summary>The shop item's image was not uploaded, or is not the image that was declared.</summary>
     public const string ShopImageInvalid = "SHOP_IMAGE_INVALID";
 
+    /// <summary>Points are being tried by a few athletes first, and this athlete is not one of them yet.</summary>
+    public const string PointsNotAvailable = "POINTS_NOT_AVAILABLE";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
@@ -151,6 +154,6 @@ public static class ApiErrorCodes
         ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed,
         AnnouncementNotFound, ParentNotAllowed, AthleteRequired, ParentNotFound, EmailNotAParent,
         FollowUpRequestNotFound, FollowUpRequestNotPending, FollowUpTooSoon, FollowUpMonthTaken, ParentOnly,
-        ShopItemNotFound, ShopImageInvalid
+        ShopItemNotFound, ShopImageInvalid, PointsNotAvailable
     ];
 }

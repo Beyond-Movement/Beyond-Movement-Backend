@@ -25,6 +25,18 @@ Points count from the app's launch: every session attended and every package pai
 paid (once) by the operator command `points-backfill`, dated when it happened. Imported pre-app
 history never counts.
 
+**Trying points with a few athletes first.** While the server setting `Points__PilotEmails` lists
+emails, only those athletes have points; everyone else is unaffected:
+- `GET /me/points` returns `enabled` (new). When it is `false`, the app shows **no** points tile,
+  points page or reply button. A parent reads their child's `enabled` the same way.
+- `PUT /me/today/reply` is 403 `POINTS_NOT_AVAILABLE` (new code) for an athlete without points.
+- `GET /athletes/{athleteId}/points` returns `enabled` (new), so the coach's Points card can hide.
+- `GET /points/athletes` lists only athletes with points, and `POST /points/awards` treats any
+  other athlete as unknown (404 `ATHLETE_NOT_FOUND`).
+- Sessions, package bonuses, the 9:00 call and the monthly bonus reach only athletes with points.
+- `points-backfill` refuses until the setting is removed. Removing it is the launch: `enabled`
+  becomes `true` for everyone, with no app release.
+
 **Parents** read their child's points with `X-Athlete-Id`: `GET /me/points`, `GET /me/points/history`
 and `GET /points/rules`. They can't read or write the child's reply (`/me/today` is 403 `PARENT_NOT_ALLOWED`).
 

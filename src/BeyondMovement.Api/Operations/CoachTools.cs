@@ -130,6 +130,12 @@ public static class CoachTools
         }
 
         using var scope = services.CreateScope();
+        if (apply && scope.ServiceProvider.GetRequiredService<PointsAccess>().PilotEmails() is not null)
+        {
+            Console.WriteLine("Refused: points are still on for trial athletes only. Remove Points__PilotEmails (the launch) first.");
+            return 2;
+        }
+
         var points = scope.ServiceProvider.GetRequiredService<PointsService>();
         var rows = await points.BackfillAsync(apply, ct);
 

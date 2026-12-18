@@ -62,7 +62,7 @@ public sealed record ReplyStreak(int CurrentStreak, int RepliesThisMonth, DateOn
 /// Pays points. Every line goes through <see cref="AddAsync"/>, which never pays the same source
 /// twice (a unique index backs it), so callers may retry freely.
 /// </summary>
-public sealed class PointsService(AppDbContext db, IClock clock)
+public sealed class PointsService(AppDbContext db, IClock clock, PointsAccess access)
 {
     /// <summary>"Today" in the coach's calendar (Africa/Cairo for Nanno).</summary>
     public async Task<DateOnly> TodayAsync(Guid coachId, CancellationToken ct)
@@ -98,6 +98,7 @@ public sealed class PointsService(AppDbContext db, IClock clock)
 
         var athleteUserId = await db.AthleteProfiles.AsNoTracking()
             .Where(x => x.Id == session.AthleteProfileId).Select(x => x.UserId).SingleAsync(ct);
+        if (!await access.IsOnAsync(athleteUserId, ct)) return;
 
         await AddAsync(session.CoachId, athleteUserId, PointsRules.SessionAttended,
             PointsReason.SessionAttended, $"session:{session.Id}", ct);
@@ -112,6 +113,7 @@ public sealed class PointsService(AppDbContext db, IClock clock)
     public async Task<PointsEntry?> PackagePaidAsync(PackagePurchase purchase, CancellationToken ct)
     {
         if (purchase.Status != PurchasePaymentStatus.Paid || purchase.PriceMinor <= 0) return null;
+        if (!await access.IsOnAsync(purchase.AthleteUserId, ct)) return null;
 
         // One athlete's packages are counted one payment at a time, so two payments confirmed at
         // the same moment cannot both claim the same number.
@@ -246,7 +248,7 @@ public sealed class PointsNotifications(NotificationPublisher publisher)
 /// Every morning at 9:00 Cairo time, every active athlete is called to reply to the day's
 /// "Beyond Movement Today". Once a day at most (the dedup key is the date).
 /// </summary>
-public sealed class DailyTodayNotificationJob(AppDbContext db, NotificationPublisher publisher, IClock clock)
+public sealed class DailyTodayNotificationJob(AppDbContext db, NotificationPublisher publisher, IClock clock, PointsAccess access)
 {
     public const string RecurringJobId = "notifications:beyond-movement-today";
     public const string Cron = "0 9 * * *";
@@ -262,7 +264,7 @@ public sealed class DailyTodayNotificationJob(AppDbContext db, NotificationPubli
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
             DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc), DashboardPeriods.Resolve(ScheduleTimeZone)));
 
-        var athletes = await db.Users.AsNoTracking()
+        var athletes = await access.OnlyOn(db.Users.AsNoTracking())
             .Where(x => x.Role == UserRole.Athlete && x.Status == UserStatus.Active)
             .Select(x => x.Id)
             .ToListAsync(ct);
@@ -281,7 +283,8 @@ public sealed class DailyTodayNotificationJob(AppDbContext db, NotificationPubli
 /// on at least 20 days of the month that ended earn 50 points. Safe to run again: the month is the
 /// source key.
 /// </summary>
-public sealed class MonthlyRepliesBonusJob(AppDbContext db, PointsService points, PointsNotifications notifications, IClock clock)
+public sealed class MonthlyRepliesBonusJob(
+    AppDbContext db, PointsService points, PointsNotifications notifications, IClock clock, PointsAccess access)
 {
     public const string RecurringJobId = "points:monthly-replies";
     public const string Cron = "15 0 1 * *";
@@ -312,6 +315,7 @@ public sealed class MonthlyRepliesBonusJob(AppDbContext db, PointsService points
         var paid = new List<PointsEntry>();
         foreach (var athlete in qualifying)
         {
+            if (!await access.IsOnAsync(athlete.AthleteUserId, ct)) continue;
             if (await points.AddAsync(athlete.CoachId, athlete.AthleteUserId, PointsRules.MonthlyReplies,
                     PointsReason.MonthlyReplies, $"monthly:{first:yyyy-MM}", ct,
                     note: $"Replied on {PointsRules.MonthlyReplyTarget}+ days in {first:MMMM yyyy}") is { } entry)
