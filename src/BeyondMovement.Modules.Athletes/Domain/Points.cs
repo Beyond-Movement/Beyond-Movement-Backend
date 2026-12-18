@@ -9,8 +9,8 @@ public enum PointsReason
     /// <summary>A session marked attended.</summary>
     SessionAttended,
 
-    /// <summary>The 12th or 20th attended session of a block of 20.</summary>
-    SessionMilestone,
+    /// <summary>Every 3rd paid package (the 3rd, 6th, 9th …).</summary>
+    PackagesBonus,
 
     /// <summary>Replied to "Beyond Movement Today" on enough days of a month.</summary>
     MonthlyReplies,
@@ -24,7 +24,7 @@ public enum PointsReason
 /// holds a total, so the history and the balance can never disagree.
 /// <para>
 /// <see cref="SourceKey"/> names what earned the line ("today:2026-12-18", "session:{id}",
-/// "milestone:12:12", "monthly:2026-12", "award:{id}") and is unique per athlete, so whatever retries
+/// "packages:3", "monthly:2026-12", "award:{id}") and is unique per athlete, so whatever retries
 /// or races happen, the same thing never pays twice.
 /// </para>
 /// </summary>

@@ -10282,7 +10282,7 @@ components:
       enum:
       - TodayReply
       - SessionAttended
-      - SessionMilestone
+      - PackagesBonus
       - MonthlyReplies
       - CoachAward
       type: string

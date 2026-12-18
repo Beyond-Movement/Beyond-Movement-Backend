@@ -17,13 +17,13 @@ athlete or Admin): `{ rules: [{ key, title, points, description }] }`.
 |---|---|
 | First reply to the day's Beyond Movement Today | 20 (once a day) |
 | A session marked attended (not follow-up calls; not imported history) | 50 |
-| Every 12th attended session (12, 24, 36 …) | 1,250 |
-| Every 20th attended session (20, 40, 60 …); the 60th, 120th … earn both bonuses | 2,500 |
+| Every 3rd paid package (3rd, 6th, 9th …), however it was paid: the coach's *Mark as Paid* or a package she records; free and sponsored packages and imported history don't count | 1,500 |
 | Replies on at least 20 days of a month, paid on the 1st | 50 |
 | The coach's award | what she chooses |
 
-Points count from the app's launch: every session attended in the app is paid (once) by the
-operator command `points-backfill`, dated when it was attended. Imported pre-app history never counts.
+Points count from the app's launch: every session attended and every package paid in the app is
+paid (once) by the operator command `points-backfill`, dated when it happened. Imported pre-app
+history never counts.
 
 **Parents** read their child's points with `X-Athlete-Id`: `GET /me/points`, `GET /me/points/history`
 and `GET /points/rules`. They can't read or write the child's reply (`/me/today` is 403 `PARENT_NOT_ALLOWED`).
@@ -35,7 +35,7 @@ and `GET /points/rules`. They can't read or write the child's reply (`/me/today`
   `pointsEarned` is 20 for the first reply and 0 for an edit. Only the coach reads replies.
 - `GET /me/points` → `{ balance }`.
 - `GET /me/points/history?page&pageSize` → a paged list of `{ id, points, reason, title, note, createdAtUtc }`,
-  newest first. `reason` is one of `TodayReply`, `SessionAttended`, `SessionMilestone`,
+  newest first. `reason` is one of `TodayReply`, `SessionAttended`, `PackagesBonus`,
   `MonthlyReplies` or `CoachAward`. For a coach award, `note` is her reason.
 
 **Admin:**
@@ -68,9 +68,9 @@ and `GET /points/rules`. They can't read or write the child's reply (`/me/today`
 **Added notification types.** Older apps show them as a generic notification.
 - `BeyondMovementToday`: sent at 9:00 Cairo time to every active athlete. The title is "Good Morning, this is your
   calling from Beyond Movement Today", and the link is `/athlete/today`.
-- `PointsEarned`: sent for coach awards, milestones and the monthly bonus. The link is `/athlete/points`.
+- `PointsEarned`: sent for coach awards, the package bonus and the monthly bonus. The link is `/athlete/points`.
 
-**Operator commands:** `points-preview` (read-only, includes imported history for comparison);
+**Operator commands:** `points-preview` (read-only; shows imported packages for reference, which never count);
 `points-backfill-dry-run` and `points-backfill` (needs `Points__Confirm=BACKFILL-POINTS`).
 
 ## The coach cancels a pending package request (soft delete)

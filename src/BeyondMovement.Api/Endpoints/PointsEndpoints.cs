@@ -593,7 +593,7 @@ public static class PointsEndpoints
     {
         PointsReason.TodayReply => "Replied to Beyond Movement Today",
         PointsReason.SessionAttended => "Session attended",
-        PointsReason.SessionMilestone => "Session milestone",
+        PointsReason.PackagesBonus => "Package bonus",
         PointsReason.MonthlyReplies => "Monthly reply bonus",
         PointsReason.CoachAward => "From your coach",
         _ => "Points"

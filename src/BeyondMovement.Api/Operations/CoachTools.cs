@@ -79,10 +79,9 @@ public static class CoachTools
     }
 
     /// <summary>
-    /// <c>points-preview</c>: for every athlete, the points their sessions attended before points
-    /// began would have earned (50 each plus the 12/20 milestones), counting app sessions and,
-    /// separately, imported pre-app ones. Read-only: points started from zero; this only shows the
-    /// conversion. Names only, no emails.
+    /// <c>points-preview</c>: for every athlete, what the launch backfill would give: 50 for each
+    /// session attended in the app and 1,500 for every 3rd paid package, beside their balance now.
+    /// Imported history is shown for reference only; it never earns points. Read-only. Names only.
     /// </summary>
     public static async Task<int> PointsPreviewAsync(IServiceProvider services, CancellationToken ct)
     {
@@ -96,28 +95,29 @@ public static class CoachTools
             select new
             {
                 Name = user.FullName ?? "(no name yet)",
-                App = db.Sessions.Count(s => s.AthleteProfileId == profile.Id && s.Status == SessionStatus.Attended
-                                             && !s.Imported && s.DeliveryType != DeliveryType.FollowUpCall),
-                Imported = db.Sessions.Count(s => s.AthleteProfileId == profile.Id && s.Status == SessionStatus.Attended
-                                                  && s.Imported),
+                Sessions = db.Sessions.Count(s => s.AthleteProfileId == profile.Id && s.Status == SessionStatus.Attended
+                                                  && !s.Imported && s.DeliveryType != DeliveryType.FollowUpCall),
+                Packages = db.PackagePurchases.Count(p => p.AthleteUserId == user.Id
+                                                          && p.Status == PurchasePaymentStatus.Paid && p.PriceMinor > 0),
+                Imported = db.PurchasedPackages.Count(p => p.AthleteProfileId == profile.Id && p.Imported),
                 Balance = db.PointsEntries.Where(p => p.AthleteUserId == user.Id).Sum(p => (int?)p.Points) ?? 0
             })
             .ToListAsync(ct);
 
-        static int Worth(int sessions) =>
-            sessions * PointsRules.SessionAttended + Enumerable.Range(1, sessions).Sum(n => PointsRules.MilestonesFor(n).Sum(m => m.Points));
+        static int Worth(int sessions, int packages) =>
+            sessions * PointsRules.SessionAttended + packages / PointsRules.PackagesEvery * PointsRules.PackagesBonus;
 
         Console.WriteLine("=== POINTS PREVIEW (read-only: nothing is awarded) ===");
-        Console.WriteLine($"POINTS  {"Athlete",-28} {"App sessions",12} {"= points",9} {"+ imported",11} {"= points",9}  Balance now");
+        Console.WriteLine($"POINTS  {"Athlete",-28} {"Sessions",8} {"Paid pkgs",9} {"= points",9} {"Imported pkgs (not counted)",28}  Balance now");
         foreach (var x in rows.OrderBy(x => x.Name))
-            Console.WriteLine($"POINTS  {x.Name,-28} {x.App,12} {Worth(x.App),9:N0} {x.Imported,11} {Worth(x.App + x.Imported),9:N0}  {x.Balance:N0}");
-        Console.WriteLine($"POINTS  {"TOTAL",-28} {rows.Sum(x => x.App),12} {rows.Sum(x => Worth(x.App)),9:N0} {rows.Sum(x => x.Imported),11} {rows.Sum(x => Worth(x.App + x.Imported)),9:N0}");
+            Console.WriteLine($"POINTS  {x.Name,-28} {x.Sessions,8} {x.Packages,9} {Worth(x.Sessions, x.Packages),9:N0} {x.Imported,28}  {x.Balance:N0}");
+        Console.WriteLine($"POINTS  {"TOTAL",-28} {rows.Sum(x => x.Sessions),8} {rows.Sum(x => x.Packages),9} {rows.Sum(x => Worth(x.Sessions, x.Packages)),9:N0}");
         return 0;
     }
 
     /// <summary>
-    /// <c>points-backfill(-dry-run)</c>: pays points for sessions attended in the app since launch
-    /// (see <see cref="PointsService.BackfillSessionsAsync"/>). The real run needs
+    /// <c>points-backfill(-dry-run)</c>: pays points for sessions attended and packages paid in the app
+    /// since launch (see <see cref="PointsService.BackfillAsync"/>). The real run needs
     /// <c>Points__Confirm=BACKFILL-POINTS</c>. Names only, no emails.
     /// </summary>
     public static async Task<int> PointsBackfillAsync(IServiceProvider services, bool apply, CancellationToken ct)
@@ -131,12 +131,12 @@ public static class CoachTools
 
         using var scope = services.CreateScope();
         var points = scope.ServiceProvider.GetRequiredService<PointsService>();
-        var rows = await points.BackfillSessionsAsync(apply, ct);
+        var rows = await points.BackfillAsync(apply, ct);
 
         Console.WriteLine(apply ? "=== POINTS BACKFILL ===" : "=== POINTS BACKFILL: DRY RUN (nothing is changed) ===");
         foreach (var x in rows.OrderBy(x => x.Name))
-            Console.WriteLine($"POINTS  {x.Name,-28} {x.Sessions,3} sessions  +{x.NewPoints:N0} points");
-        Console.WriteLine($"POINTS  TOTAL {rows.Sum(x => x.Sessions)} sessions, +{rows.Sum(x => x.NewPoints):N0} points for {rows.Count(x => x.NewPoints > 0)} athletes");
+            Console.WriteLine($"POINTS  {x.Name,-28} {x.Sessions,3} sessions {x.PaidPackages,3} paid packages  +{x.NewPoints:N0} points");
+        Console.WriteLine($"POINTS  TOTAL {rows.Sum(x => x.Sessions)} sessions, {rows.Sum(x => x.PaidPackages)} paid packages, +{rows.Sum(x => x.NewPoints):N0} points for {rows.Count(x => x.NewPoints > 0)} athletes");
         Console.WriteLine(apply ? "Saved." : "Dry run only. Nothing was changed.");
         return 0;
     }

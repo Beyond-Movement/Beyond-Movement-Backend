@@ -2,6 +2,7 @@ using BeyondMovement.Api.Dashboard;
 using BeyondMovement.Api.Notifications;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Athletes.Domain;
+using BeyondMovement.Modules.Finance.Domain;
 using BeyondMovement.Modules.Identity.Domain;
 using BeyondMovement.Modules.Notifications.Domain;
 using BeyondMovement.Modules.Scheduling.Domain;
@@ -23,26 +24,13 @@ public static class PointsRules
     public const int MonthlyReplyTarget = 20;
     public const int MonthlyReplies = 50;
 
-    /// <summary>Every this-many attended sessions (12, 24, 36 …) earns <see cref="FirstMilestone"/>.</summary>
-    public const int FirstMilestoneEvery = 12;
-    public const int FirstMilestone = 1250;
+    /// <summary>Every this-many paid packages (the 3rd, 6th, 9th …) earns <see cref="PackagesBonus"/>.</summary>
+    public const int PackagesEvery = 3;
+    public const int PackagesBonus = 1500;
 
-    /// <summary>Every this-many attended sessions (20, 40, 60 …) earns <see cref="SecondMilestone"/>.</summary>
-    public const int SecondMilestoneEvery = 20;
-    public const int SecondMilestone = 2500;
-
-    /// <summary>
-    /// The milestones reached at an athlete's <paramref name="count"/>th attended session. The two
-    /// repeat independently, so a session can reach both (the 60th): each has its own source key.
-    /// </summary>
-    public static IReadOnlyList<(int Points, string SourceKey)> MilestonesFor(int count)
-    {
-        var reached = new List<(int, string)>(2);
-        if (count <= 0) return reached;
-        if (count % FirstMilestoneEvery == 0) reached.Add((FirstMilestone, $"milestone:{count}:{FirstMilestoneEvery}"));
-        if (count % SecondMilestoneEvery == 0) reached.Add((SecondMilestone, $"milestone:{count}:{SecondMilestoneEvery}"));
-        return reached;
-    }
+    /// <summary>What an athlete's <paramref name="count"/>th paid package earns on top, or 0.</summary>
+    public static int PackagesBonusFor(int count) =>
+        count > 0 && count % PackagesEvery == 0 ? PackagesBonus : 0;
 
     public static readonly IReadOnlyList<PointsRule> Rules =
     [
@@ -52,10 +40,8 @@ public static class PointsRules
             "Every session you attend with your coach."),
         new("MonthlyReplies", $"Reply on {MonthlyReplyTarget} days in a month", MonthlyReplies,
             $"Reply to Beyond Movement Today on at least {MonthlyReplyTarget} days of a month. Added at the end of the month."),
-        new("FirstMilestone", "12 sessions", FirstMilestone,
-            "Your 12th session, and again at the 24th, 36th and every 12 sessions after."),
-        new("SecondMilestone", "20 sessions", SecondMilestone,
-            "Your 20th session, and again at the 40th, 60th and every 20 sessions after."),
+        new("PackagesBonus", $"Every {PackagesEvery} packages", PackagesBonus,
+            $"Every {PackagesEvery}rd package you buy: your 3rd, 6th, 9th and so on."),
         new("CoachAward", "From your coach", 0,
             "Your coach can give you points for effort, progress and great moments.")
     ];
@@ -63,6 +49,9 @@ public static class PointsRules
 
 /// <param name="Points">0 when the coach decides the amount.</param>
 public sealed record PointsRule(string Key, string Title, int Points, string Description);
+
+/// <summary>One athlete's line in the launch backfill.</summary>
+public sealed record BackfillRow(Guid AthleteUserId, string Name, int Sessions, int PaidPackages, int NewPoints);
 
 /// <summary>An athlete's reply streak, for the coach.</summary>
 /// <param name="CurrentStreak">Days in a row up to today, or up to yesterday when today has no reply yet.</param>
@@ -99,79 +88,91 @@ public sealed class PointsService(AppDbContext db, IClock clock)
     }
 
     /// <summary>
-    /// A session was just marked attended: 50 points, and any milestone it reaches (every 12th and
-    /// every 20th session). Called inside the attendance transaction, before it saves, so the points and the
-    /// attendance commit together. Only sessions attended since points began count (the count is
-    /// of the athlete's own session lines). Follow-up calls are the parent's, and earn nothing.
+    /// A session was just marked attended: 50 points. Called inside the attendance transaction,
+    /// before it saves, so the points and the attendance commit together. Follow-up calls are the
+    /// parent's, and imported sessions are history: neither earns anything.
     /// </summary>
-    /// <returns>The milestone lines reached (none, one or two), so the athlete can be told.</returns>
-    public async Task<IReadOnlyList<PointsEntry>> SessionAttendedAsync(Session session, CancellationToken ct)
+    public async Task SessionAttendedAsync(Session session, CancellationToken ct)
     {
-        if (session.DeliveryType == DeliveryType.FollowUpCall || session.Imported) return [];
+        if (session.DeliveryType == DeliveryType.FollowUpCall || session.Imported) return;
 
         var athleteUserId = await db.AthleteProfiles.AsNoTracking()
             .Where(x => x.Id == session.AthleteProfileId).Select(x => x.UserId).SingleAsync(ct);
 
-        // One athlete's points are counted one attendance at a time, so two sessions marked at the
-        // same moment cannot both claim the same milestone number.
-        await db.Database.ExecuteSqlAsync(
-            $"""select 1 from "Users" where "Id" = {athleteUserId} for update""", ct);
-
-        if (await AddAsync(session.CoachId, athleteUserId, PointsRules.SessionAttended,
-                PointsReason.SessionAttended, $"session:{session.Id}", ct) is null)
-            return [];
-
-        var count = await db.PointsEntries.CountAsync(
-            x => x.AthleteUserId == athleteUserId && x.Reason == PointsReason.SessionAttended, ct) + 1;
-
-        var paid = new List<PointsEntry>();
-        foreach (var (points, key) in PointsRules.MilestonesFor(count))
-            if (await AddAsync(session.CoachId, athleteUserId, points, PointsReason.SessionMilestone, key, ct,
-                    note: $"Your {Ordinal(count)} session") is { } m)
-                paid.Add(m);
-        return paid;
+        await AddAsync(session.CoachId, athleteUserId, PointsRules.SessionAttended,
+            PointsReason.SessionAttended, $"session:{session.Id}", ct);
     }
 
     /// <summary>
-    /// Pays every session attended in the app since launch (not imported history, not follow-up
-    /// calls) as if points had existed then: 50 each, and the milestones in the order the sessions
-    /// were attended. Each line is dated when its session was attended. Safe to run again: sources
-    /// already paid are skipped. Nothing is saved unless <paramref name="apply"/>; nobody is notified.
+    /// A purchase was just paid and saved, inside its transaction: when it is the athlete's 3rd,
+    /// 6th, 9th … paid package, adds the bonus and saves it. Only packages that cost money count
+    /// (not sponsored or free ones); imported history has no purchase, so it never counts.
     /// </summary>
-    public async Task<IReadOnlyList<(Guid AthleteUserId, string Name, int Sessions, int NewPoints)>> BackfillSessionsAsync(
-        bool apply, CancellationToken ct)
+    /// <returns>The bonus line, when one was earned, so the athlete can be told after the commit.</returns>
+    public async Task<PointsEntry?> PackagePaidAsync(PackagePurchase purchase, CancellationToken ct)
+    {
+        if (purchase.Status != PurchasePaymentStatus.Paid || purchase.PriceMinor <= 0) return null;
+
+        // One athlete's packages are counted one payment at a time, so two payments confirmed at
+        // the same moment cannot both claim the same number.
+        await db.Database.ExecuteSqlAsync(
+            $"""select 1 from "Users" where "Id" = {purchase.AthleteUserId} for update""", ct);
+
+        var count = await db.PackagePurchases.CountAsync(x => x.AthleteUserId == purchase.AthleteUserId
+            && x.Status == PurchasePaymentStatus.Paid && x.PriceMinor > 0, ct);
+
+        var bonus = await AddAsync(purchase.CoachId, purchase.AthleteUserId, PointsRules.PackagesBonusFor(count),
+            PointsReason.PackagesBonus, $"packages:{count}", ct, note: $"Your {Ordinal(count)} package");
+        if (bonus is not null) await db.SaveChangesAsync(ct);
+        return bonus;
+    }
+
+    /// <summary>
+    /// Pays what has happened in the app since launch as if points had existed then: 50 for every
+    /// attended session (not imported history, not follow-up calls), and the bonus for every 3rd
+    /// paid package, in the order they were paid. Each line is dated when it was earned. Safe to
+    /// run again: sources already paid are skipped. Nothing is saved unless
+    /// <paramref name="apply"/>; nobody is notified.
+    /// </summary>
+    public async Task<IReadOnlyList<BackfillRow>> BackfillAsync(bool apply, CancellationToken ct)
     {
         var sessions = await (
             from session in db.Sessions.AsNoTracking()
             join profile in db.AthleteProfiles.AsNoTracking() on session.AthleteProfileId equals profile.Id
-            join user in db.Users.AsNoTracking() on profile.UserId equals user.Id
             where session.Status == SessionStatus.Attended && !session.Imported
                   && session.DeliveryType != DeliveryType.FollowUpCall
-            select new
-            {
-                session.Id, session.CoachId, AthleteUserId = user.Id, Name = user.FullName ?? user.Email,
-                At = session.AttendedAtUtc ?? session.ScheduledEndUtc
-            })
+            select new { session.Id, session.CoachId, AthleteUserId = profile.UserId, At = session.AttendedAtUtc ?? session.ScheduledEndUtc })
             .ToListAsync(ct);
 
-        var result = new List<(Guid, string, int, int)>();
-        foreach (var athlete in sessions.GroupBy(x => x.AthleteUserId))
+        var purchases = await db.PackagePurchases.AsNoTracking()
+            .Where(x => x.Status == PurchasePaymentStatus.Paid && x.PriceMinor > 0)
+            .Select(x => new { x.Id, x.CoachId, x.AthleteUserId, At = x.PaidAtUtc ?? x.CreatedAtUtc })
+            .ToListAsync(ct);
+
+        var ids = sessions.Select(x => x.AthleteUserId).Concat(purchases.Select(x => x.AthleteUserId)).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.FullName ?? x.Email, ct);
+
+        var result = new List<BackfillRow>();
+        foreach (var athleteUserId in ids)
         {
             var added = 0;
-            var number = 0;
-            foreach (var s in athlete.OrderBy(x => x.At).ThenBy(x => x.Id))
-            {
-                number++;
-                if (await AddAsync(s.CoachId, s.AthleteUserId, PointsRules.SessionAttended, PointsReason.SessionAttended,
+            var mine = sessions.Where(x => x.AthleteUserId == athleteUserId).ToList();
+            foreach (var s in mine)
+                if (await AddAsync(s.CoachId, athleteUserId, PointsRules.SessionAttended, PointsReason.SessionAttended,
                         $"session:{s.Id}", ct, atUtc: s.At) is not null)
                     added += PointsRules.SessionAttended;
-                foreach (var (points, key) in PointsRules.MilestonesFor(number))
-                    if (await AddAsync(s.CoachId, s.AthleteUserId, points, PointsReason.SessionMilestone, key, ct,
-                            note: $"Your {Ordinal(number)} session", atUtc: s.At) is { } m)
-                        added += m.Points;
+
+            var paid = purchases.Where(x => x.AthleteUserId == athleteUserId).OrderBy(x => x.At).ThenBy(x => x.Id).ToList();
+            for (var i = 0; i < paid.Count; i++)
+            {
+                var number = i + 1;
+                if (await AddAsync(paid[i].CoachId, athleteUserId, PointsRules.PackagesBonusFor(number), PointsReason.PackagesBonus,
+                        $"packages:{number}", ct, note: $"Your {Ordinal(number)} package", atUtc: paid[i].At) is { } bonus)
+                    added += bonus.Points;
             }
 
-            result.Add((athlete.Key, athlete.First().Name, number, added));
+            result.Add(new BackfillRow(athleteUserId, names.GetValueOrDefault(athleteUserId, "(unknown)"), mine.Count, paid.Count, added));
         }
 
         if (apply) await db.SaveChangesAsync(ct);
@@ -234,7 +235,7 @@ public sealed class PointsNotifications(NotificationPublisher publisher)
             x.Reason switch
             {
                 PointsReason.CoachAward => x.Note ?? "From your coach.",
-                PointsReason.SessionMilestone => $"{x.Note}: well done!",
+                PointsReason.PackagesBonus => $"{x.Note}: thank you!",
                 PointsReason.MonthlyReplies => $"For replying to Beyond Movement Today on {PointsRules.MonthlyReplyTarget} days or more last month.",
                 _ => "Keep going!"
             },
