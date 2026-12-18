@@ -367,4 +367,40 @@ public sealed class ParentAccessTests(ParentApiFactory factory) : IClassFixture<
         Assert.Equal("Mona Parent", items.Single(x => x.GetProperty("id").GetGuid() == byParent.Id).GetProperty("bookedByParentName").GetString());
         Assert.Equal(JsonValueKind.Null, items.Single(x => x.GetProperty("id").GetGuid() == byAthlete.Id).GetProperty("bookedByParentName").ValueKind);
     }
+
+    [Fact]
+    public async Task A_parent_sees_their_childs_points_but_never_replies_for_them()
+    {
+        var admin = await AdminAsync();
+        var (childUserId, _) = await factory.NewAthleteAsync();
+        var profileId = await ProfileIdAsync(childUserId);
+        var (parent, _) = await NewParentAsync(admin, childUserId);
+
+        await Ok(await admin.PostAsJsonAsync("/api/v1/points/awards",
+            new { athleteUserIds = new[] { childUserId }, points = 75, reason = "Brave match" }));
+
+        // The parent hears about it too, worded with the child's name and linking to their points page.
+        var parentId = await QueryAsync(db => db.ParentLinks.Where(x => x.AthleteProfileId == profileId).Select(x => x.ParentUserId).SingleAsync());
+        var told = await QueryAsync(db => db.Notifications.Where(x => x.RecipientUserId == parentId
+            && x.Type == BeyondMovement.Modules.Notifications.Domain.NotificationType.PointsEarned).SingleAsync());
+        Assert.EndsWith("Brave match", told.Body);
+        Assert.StartsWith("/parent/", told.Link);
+
+        var balance = await parent.SendAsync(AsChild(HttpMethod.Get, "/api/v1/me/points", profileId));
+        await Ok(balance);
+        Assert.Equal(75, (await balance.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("balance").GetInt32());
+
+        var history = await parent.SendAsync(AsChild(HttpMethod.Get, "/api/v1/me/points/history", profileId));
+        await Ok(history);
+        Assert.Equal("Brave match", (await history.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("items").EnumerateArray().Single().GetProperty("note").GetString());
+
+        await Ok(await parent.SendAsync(AsChild(HttpMethod.Get, "/api/v1/points/rules", profileId)));
+
+        var reply = await parent.SendAsync(AsChild(HttpMethod.Put, "/api/v1/me/today/reply", profileId, new { text = "hi" }));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Equal("PARENT_NOT_ALLOWED", await CodeOf(reply));
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await parent.SendAsync(AsChild(HttpMethod.Get, "/api/v1/me/today", profileId))).StatusCode);
+    }
 }

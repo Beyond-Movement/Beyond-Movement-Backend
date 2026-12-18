@@ -136,6 +136,15 @@ public static class ApiErrorCodes
     /// <summary>Only a parent can ask for a follow-up call.</summary>
     public const string ParentOnly = "PARENT_ONLY";
 
+    /// <summary>A shop item that does not exist, or belongs to another coach.</summary>
+    public const string ShopItemNotFound = "SHOP_ITEM_NOT_FOUND";
+
+    /// <summary>The shop item's image was not uploaded, or is not the image that was declared.</summary>
+    public const string ShopImageInvalid = "SHOP_IMAGE_INVALID";
+
+    /// <summary>Points are being tried by a few athletes first, and this athlete is not one of them yet.</summary>
+    public const string PointsNotAvailable = "POINTS_NOT_AVAILABLE";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
@@ -144,6 +153,7 @@ public static class ApiErrorCodes
         RegistrationTokenInvalid, GoogleEmailMismatch, EmailAlreadyRegistered,
         ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed,
         AnnouncementNotFound, ParentNotAllowed, AthleteRequired, ParentNotFound, EmailNotAParent,
-        FollowUpRequestNotFound, FollowUpRequestNotPending, FollowUpTooSoon, FollowUpMonthTaken, ParentOnly
+        FollowUpRequestNotFound, FollowUpRequestNotPending, FollowUpTooSoon, FollowUpMonthTaken, ParentOnly,
+        ShopItemNotFound, ShopImageInvalid, PointsNotAvailable
     ];
 }

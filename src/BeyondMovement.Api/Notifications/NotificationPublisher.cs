@@ -77,7 +77,8 @@ public sealed class NotificationPublisher(
         NotificationType.PaymentReminder,
         NotificationType.ObservationAccepted,
         NotificationType.ObservationDeclined,
-        NotificationType.Announcement
+        NotificationType.Announcement,
+        NotificationType.PointsEarned
     };
 
     public async Task PublishAsync(IEnumerable<NotificationDraft> drafts, CancellationToken ct = default)

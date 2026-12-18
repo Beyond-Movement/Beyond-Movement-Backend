@@ -1,4 +1,5 @@
 ﻿using BeyondMovement.Api.Endpoints;
+using BeyondMovement.Api.Points;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Finance;
 using BeyondMovement.Modules.Finance.Contracts;
@@ -22,7 +23,8 @@ namespace BeyondMovement.Api.Finance;
 /// </para>
 /// </summary>
 public sealed class PurchaseCheckoutService(
-    AppDbContext db, PurchaseReader reader, IClock clock, IAuditLogger audit)
+    AppDbContext db, PurchaseReader reader, IClock clock, IAuditLogger audit,
+    PointsService points, PointsNotifications pointsNotifications)
 {
     /// <summary>
     /// The athlete chooses a package option.
@@ -300,6 +302,9 @@ public sealed class PurchaseCheckoutService(
             return Result<MarkPurchasePaidResponse>.Failure(PackageErrors.ActivePackageExists);
         }
 
+        // Every 3rd paid package earns a bonus, committed with the payment.
+        var bonus = await points.PackagePaidAsync(purchase, ct);
+
         // Two actions rather than one with a flag, because they are two different events and a
         // payment history should say which happened: an Admin confirmed money, or the platform
         // completed a purchase that had nothing to confirm. The actor is null for the second -
@@ -312,6 +317,7 @@ public sealed class PurchaseCheckoutService(
             ct);
 
         await transaction.CommitAsync(ct);
+        if (bonus is not null) await pointsNotifications.EarnedAsync([bonus], ct);
 
         var label = await reader.LabelAsync(purchase.AthleteUserId, ct);
 

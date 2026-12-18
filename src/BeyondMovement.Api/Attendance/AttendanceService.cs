@@ -1,4 +1,6 @@
 ﻿using BeyondMovement.Api.Packages;
+using BeyondMovement.Api.Points;
+using BeyondMovement.Modules.Athletes.Domain;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Packages.Contracts;
 using BeyondMovement.Modules.Packages.Domain;
@@ -36,7 +38,8 @@ namespace BeyondMovement.Api.Attendance;
 /// </para>
 /// </summary>
 public sealed class AttendanceService(
-    AppDbContext db, IClock clock, IAuditLogger audit, PurchasedPackageFeatureReader features)
+    AppDbContext db, IClock clock, IAuditLogger audit, PurchasedPackageFeatureReader features,
+    PointsService points)
 {
     public async Task<Result<AttendanceResponse>> ResolveAsync(
         Guid coachId, Guid actorUserId, Guid sessionId, AttendanceOutcome outcome,
@@ -132,8 +135,14 @@ public sealed class AttendanceService(
             if (active is { } activeId) session.RecordAgainstPackage(activeId);
         }
 
+
         try
         {
+            // 50 points for attending, committed
+            // with the attendance itself.
+            if (sessionOutcome == SessionStatus.Attended)
+                await points.SessionAttendedAsync(session, ct);
+
             await db.SaveChangesAsync(ct);
 
             // Consumed value moving is exactly what the audit log exists for. Inside the
@@ -150,6 +159,7 @@ public sealed class AttendanceService(
             await transaction.RollbackAsync(ct);
             return Result<AttendanceResponse>.Failure(AttendanceErrors.ConcurrencyConflict);
         }
+
 
         return Result<AttendanceResponse>.Success(new AttendanceResponse(
             session.ToResponse(athleteName),

@@ -1,5 +1,6 @@
 using BeyondMovement.Api.Parents;
-﻿using BeyondMovement.Api.Quotes;
+﻿using BeyondMovement.Api.Points;
+using BeyondMovement.Api.Quotes;
 using BeyondMovement.Api.Reports;
 using BeyondMovement.Api.Attendance;
 using BeyondMovement.Api.Chat;
@@ -339,6 +340,11 @@ builder.Services.AddScoped<SchedulingChangeNotificationJob>();
 builder.Services.AddScoped<SessionReminderJob>();
 builder.Services.AddScoped<AthleteBroadcasts>();
 builder.Services.AddScoped<WeeklyBookingReminderJob>();
+builder.Services.AddScoped<PointsAccess>();
+builder.Services.AddScoped<PointsService>();
+builder.Services.AddScoped<PointsNotifications>();
+builder.Services.AddScoped<DailyTodayNotificationJob>();
+builder.Services.AddScoped<MonthlyRepliesBonusJob>();
 // Resolved per scope, not chosen here: configuration read during registration is invisible to the
 // test host (CLAUDE.md 7.4). With Hangfire running, delivery is a retried background job; without
 // it, delivery happens inline, once.
@@ -464,6 +470,18 @@ if (app.Configuration.GetValue("Jobs:Enabled", true) && recurringJobs is not nul
         job => job.RunAsync(CancellationToken.None),
         MonthlyReportJob.Cron,
         new RecurringJobOptions { TimeZone = DashboardPeriods.Resolve(MonthlyReportJob.ScheduleTimeZone) });
+    // 9:00 every morning: athletes are called to reply to Beyond Movement Today.
+    recurringJobs.AddOrUpdate<DailyTodayNotificationJob>(
+        DailyTodayNotificationJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        DailyTodayNotificationJob.Cron,
+        new RecurringJobOptions { TimeZone = DashboardPeriods.Resolve(DailyTodayNotificationJob.ScheduleTimeZone) });
+    // Just after midnight on the 1st: the monthly reply bonus for the month that ended.
+    recurringJobs.AddOrUpdate<MonthlyRepliesBonusJob>(
+        MonthlyRepliesBonusJob.RecurringJobId,
+        job => job.RunAsync(CancellationToken.None),
+        MonthlyRepliesBonusJob.Cron,
+        new RecurringJobOptions { TimeZone = DashboardPeriods.Resolve(MonthlyRepliesBonusJob.ScheduleTimeZone) });
     recurringJobs.AddOrUpdate<ChatAttachmentCleanupJob>(
         ChatAttachmentCleanupJob.RecurringJobId,
         job => job.RunAsync(CancellationToken.None),
@@ -522,6 +540,7 @@ app.MapRegistrationEndpoints();
 app.MapAthleteProfileEndpoints();
 app.MapSportEndpoints();
 app.MapQuoteEndpoints();
+app.MapPointsEndpoints();
 app.MapAnnouncementEndpoints();
 app.MapParentEndpoints();
 app.MapFollowUpEndpoints();

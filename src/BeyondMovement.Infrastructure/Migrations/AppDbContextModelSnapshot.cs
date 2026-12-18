@@ -166,6 +166,54 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.ToTable("ParentLinks", (string)null);
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.PointsEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AthleteUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AwardedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AthleteUserId", "CreatedAtUtc");
+
+                    b.HasIndex("AthleteUserId", "SourceKey")
+                        .IsUnique();
+
+                    b.ToTable("PointsEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PointsEntries_Positive", "\"Points\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.Quote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -202,6 +250,47 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.HasIndex("CoachId", "ShowOn");
 
                     b.ToTable("Quotes", (string)null);
+                });
+
+            modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.ShopItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ImageKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CoachId");
+
+                    b.ToTable("ShopItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ShopItems_Points", "\"Points\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.Sport", b =>
@@ -426,6 +515,47 @@ namespace BeyondMovement.Infrastructure.Migrations
                             Name = "Other",
                             SortOrder = 1
                         });
+                });
+
+            modelBuilder.Entity("BeyondMovement.Modules.Athletes.Domain.TodayReply", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AthleteUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CoachId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("TodayText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AthleteUserId", "Date")
+                        .IsUnique();
+
+                    b.HasIndex("CoachId", "Date");
+
+                    b.ToTable("TodayReplies", (string)null);
                 });
 
             modelBuilder.Entity("BeyondMovement.Modules.Chat.Domain.ChatAttachment", b =>
