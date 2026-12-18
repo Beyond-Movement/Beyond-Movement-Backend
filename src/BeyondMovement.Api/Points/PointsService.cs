@@ -43,7 +43,7 @@ public static class PointsRules
         new("PackagesBonus", "From Mind To Body - Consistently!", PackagesBonus,
             $"Every {PackagesEvery} packages you finish (finish, not buy): your 3rd, 6th, 9th and so on."),
         new("CoachAward", "Above & Beyond", 0,
-            "Your coach can give you points for effort, progress and great moments.")
+            "Your coach can give you tokens for effort, progress and great moments.")
     ];
 }
 
@@ -184,7 +184,7 @@ public sealed class PointsNotifications(NotificationPublisher publisher)
     public Task EarnedAsync(IEnumerable<PointsEntry> entries, CancellationToken ct) =>
         publisher.PublishAsync(entries.Select(x => new NotificationDraft(
             x.AthleteUserId, NotificationType.PointsEarned,
-            $"You earned {x.Points:N0} points",
+            $"You earned {x.Points:N0} tokens",
             x.Reason switch
             {
                 PointsReason.CoachAward => x.Note ?? "Above & Beyond.",

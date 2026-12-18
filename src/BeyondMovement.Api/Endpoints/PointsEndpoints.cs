@@ -128,7 +128,7 @@ public static class PointsEndpoints
         new(ApiErrorCodes.ShopItemNotFound, "No such item.", StatusCodes.Status404NotFound);
 
     private static readonly Error PointsNotAvailable =
-        new(ApiErrorCodes.PointsNotAvailable, "Points are not available yet.", StatusCodes.Status403Forbidden);
+        new(ApiErrorCodes.PointsNotAvailable, "Tokens are not available yet.", StatusCodes.Status403Forbidden);
 
     private static readonly Error AthleteNotFound =
         new(ApiErrorCodes.AthleteNotFound, "No such athlete.", StatusCodes.Status404NotFound);
