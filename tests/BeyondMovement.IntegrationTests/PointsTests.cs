@@ -203,6 +203,7 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
             .Where(x => x.RecipientUserId == athleteId && x.Type == NotificationType.BeyondMovementToday).ToListAsync());
         var call = Assert.Single(calls);
         Assert.Equal("Good Morning, this is your calling from Beyond Movement Today", call.Title);
+        Assert.Equal("Come share your response and earn your tokens.", call.Body);
         Assert.Equal("/athlete/today", call.Link);
     }
 

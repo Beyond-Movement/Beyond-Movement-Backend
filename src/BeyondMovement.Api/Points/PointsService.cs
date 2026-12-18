@@ -208,7 +208,7 @@ public sealed class DailyTodayNotificationJob(AppDbContext db, NotificationPubli
     public const string ScheduleTimeZone = "Africa/Cairo";
 
     public const string Title = "Good Morning, this is your calling from Beyond Movement Today";
-    public const string Body = "Come share your response and earn your points.";
+    public const string Body = "Come share your response and earn your tokens.";
 
     [Hangfire.AutomaticRetry(Attempts = 0)]
     [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 300)]
