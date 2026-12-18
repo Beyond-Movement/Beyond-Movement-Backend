@@ -7,6 +7,13 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-18: morning call says tokens
+
+The 9:00 Beyond Movement Today notification's body is now "Come share your response and earn
+your tokens." Text only.
+
+---
+
 ## 2026-12-18: Guru description
 
 The `MonthlyReplies` rule ("Beyond Movement Today Guru") has a description again: "Record 20
