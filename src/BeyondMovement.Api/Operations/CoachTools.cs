@@ -105,7 +105,7 @@ public static class CoachTools
             .ToListAsync(ct);
 
         static int Worth(int sessions) =>
-            sessions * PointsRules.SessionAttended + Enumerable.Range(1, sessions).Sum(PointsRules.MilestoneFor);
+            sessions * PointsRules.SessionAttended + Enumerable.Range(1, sessions).Sum(n => PointsRules.MilestonesFor(n).Sum(m => m.Points));
 
         Console.WriteLine("=== POINTS PREVIEW (read-only: nothing is awarded) ===");
         Console.WriteLine($"POINTS  {"Athlete",-28} {"App sessions",12} {"= points",9} {"+ imported",11} {"= points",9}  Balance now");

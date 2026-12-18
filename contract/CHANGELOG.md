@@ -17,8 +17,8 @@ athlete or Admin): `{ rules: [{ key, title, points, description }] }`.
 |---|---|
 | First reply to the day's Beyond Movement Today | 20 (once a day) |
 | A session marked attended (not follow-up calls; not imported history) | 50 |
-| The 12th attended session of each block of 20 (12, 32, 52 …) | 1,250 |
-| The 20th of each block (20, 40, 60 …) | 2,500 |
+| Every 12th attended session (12, 24, 36 …) | 1,250 |
+| Every 20th attended session (20, 40, 60 …); the 60th, 120th … earn both bonuses | 2,500 |
 | Replies on at least 20 days of a month, paid on the 1st | 50 |
 | The coach's award | what she chooses |
 

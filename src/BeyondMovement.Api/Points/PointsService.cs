@@ -23,22 +23,26 @@ public static class PointsRules
     public const int MonthlyReplyTarget = 20;
     public const int MonthlyReplies = 50;
 
-    /// <summary>Milestones repeat in blocks of this many attended sessions.</summary>
-    public const int MilestoneBlock = 20;
-
-    /// <summary>The 12th session of each block (12, 32, 52 …).</summary>
-    public const int FirstMilestoneAt = 12;
+    /// <summary>Every this-many attended sessions (12, 24, 36 …) earns <see cref="FirstMilestone"/>.</summary>
+    public const int FirstMilestoneEvery = 12;
     public const int FirstMilestone = 1250;
 
-    /// <summary>The 20th session of each block (20, 40, 60 …).</summary>
+    /// <summary>Every this-many attended sessions (20, 40, 60 …) earns <see cref="SecondMilestone"/>.</summary>
+    public const int SecondMilestoneEvery = 20;
     public const int SecondMilestone = 2500;
 
-    /// <summary>The points a milestone pays when an athlete reaches their <paramref name="count"/>th session, or 0.</summary>
-    public static int MilestoneFor(int count) =>
-        count <= 0 ? 0
-        : count % MilestoneBlock == 0 ? SecondMilestone
-        : count % MilestoneBlock == FirstMilestoneAt ? FirstMilestone
-        : 0;
+    /// <summary>
+    /// The milestones reached at an athlete's <paramref name="count"/>th attended session. The two
+    /// repeat independently, so a session can reach both (the 60th): each has its own source key.
+    /// </summary>
+    public static IReadOnlyList<(int Points, string SourceKey)> MilestonesFor(int count)
+    {
+        var reached = new List<(int, string)>(2);
+        if (count <= 0) return reached;
+        if (count % FirstMilestoneEvery == 0) reached.Add((FirstMilestone, $"milestone:{count}:{FirstMilestoneEvery}"));
+        if (count % SecondMilestoneEvery == 0) reached.Add((SecondMilestone, $"milestone:{count}:{SecondMilestoneEvery}"));
+        return reached;
+    }
 
     public static readonly IReadOnlyList<PointsRule> Rules =
     [
@@ -49,7 +53,7 @@ public static class PointsRules
         new("MonthlyReplies", $"Reply on {MonthlyReplyTarget} days in a month", MonthlyReplies,
             $"Reply to Beyond Movement Today on at least {MonthlyReplyTarget} days of a month. Added at the end of the month."),
         new("FirstMilestone", "12 sessions", FirstMilestone,
-            "Your 12th session, and again at the 32nd, 52nd and every 20 sessions after."),
+            "Your 12th session, and again at the 24th, 36th and every 12 sessions after."),
         new("SecondMilestone", "20 sessions", SecondMilestone,
             "Your 20th session, and again at the 40th, 60th and every 20 sessions after."),
         new("CoachAward", "From your coach", 0,
@@ -95,15 +99,15 @@ public sealed class PointsService(AppDbContext db, IClock clock)
     }
 
     /// <summary>
-    /// A session was just marked attended: 50 points, and a milestone when it is the 12th or 20th
-    /// of a block. Called inside the attendance transaction, before it saves, so the points and the
+    /// A session was just marked attended: 50 points, and any milestone it reaches (every 12th and
+    /// every 20th session). Called inside the attendance transaction, before it saves, so the points and the
     /// attendance commit together. Only sessions attended since points began count (the count is
     /// of the athlete's own session lines). Follow-up calls are the parent's, and earn nothing.
     /// </summary>
-    /// <returns>The milestone line, when one was reached, so the athlete can be told.</returns>
-    public async Task<PointsEntry?> SessionAttendedAsync(Session session, CancellationToken ct)
+    /// <returns>The milestone lines reached (none, one or two), so the athlete can be told.</returns>
+    public async Task<IReadOnlyList<PointsEntry>> SessionAttendedAsync(Session session, CancellationToken ct)
     {
-        if (session.DeliveryType == DeliveryType.FollowUpCall || session.Imported) return null;
+        if (session.DeliveryType == DeliveryType.FollowUpCall || session.Imported) return [];
 
         var athleteUserId = await db.AthleteProfiles.AsNoTracking()
             .Where(x => x.Id == session.AthleteProfileId).Select(x => x.UserId).SingleAsync(ct);
@@ -115,14 +119,17 @@ public sealed class PointsService(AppDbContext db, IClock clock)
 
         if (await AddAsync(session.CoachId, athleteUserId, PointsRules.SessionAttended,
                 PointsReason.SessionAttended, $"session:{session.Id}", ct) is null)
-            return null;
+            return [];
 
         var count = await db.PointsEntries.CountAsync(
             x => x.AthleteUserId == athleteUserId && x.Reason == PointsReason.SessionAttended, ct) + 1;
 
-        return await AddAsync(session.CoachId, athleteUserId, PointsRules.MilestoneFor(count),
-            PointsReason.SessionMilestone, $"milestone:{count}", ct,
-            note: $"Your {Ordinal(count)} session");
+        var paid = new List<PointsEntry>();
+        foreach (var (points, key) in PointsRules.MilestonesFor(count))
+            if (await AddAsync(session.CoachId, athleteUserId, points, PointsReason.SessionMilestone, key, ct,
+                    note: $"Your {Ordinal(count)} session") is { } m)
+                paid.Add(m);
+        return paid;
     }
 
     /// <summary>
@@ -158,9 +165,10 @@ public sealed class PointsService(AppDbContext db, IClock clock)
                 if (await AddAsync(s.CoachId, s.AthleteUserId, PointsRules.SessionAttended, PointsReason.SessionAttended,
                         $"session:{s.Id}", ct, atUtc: s.At) is not null)
                     added += PointsRules.SessionAttended;
-                if (await AddAsync(s.CoachId, s.AthleteUserId, PointsRules.MilestoneFor(number), PointsReason.SessionMilestone,
-                        $"milestone:{number}", ct, note: $"Your {Ordinal(number)} session", atUtc: s.At) is { } m)
-                    added += m.Points;
+                foreach (var (points, key) in PointsRules.MilestonesFor(number))
+                    if (await AddAsync(s.CoachId, s.AthleteUserId, points, PointsReason.SessionMilestone, key, ct,
+                            note: $"Your {Ordinal(number)} session", atUtc: s.At) is { } m)
+                        added += m.Points;
             }
 
             result.Add((athlete.Key, athlete.First().Name, number, added));

@@ -24,7 +24,7 @@ public enum PointsReason
 /// holds a total, so the history and the balance can never disagree.
 /// <para>
 /// <see cref="SourceKey"/> names what earned the line ("today:2026-12-18", "session:{id}",
-/// "milestone:12", "monthly:2026-12", "award:{id}") and is unique per athlete, so whatever retries
+/// "milestone:12:12", "monthly:2026-12", "award:{id}") and is unique per athlete, so whatever retries
 /// or races happen, the same thing never pays twice.
 /// </para>
 /// </summary>

@@ -135,14 +135,14 @@ public sealed class AttendanceService(
             if (active is { } activeId) session.RecordAgainstPackage(activeId);
         }
 
-        PointsEntry? milestone = null;
+        IReadOnlyList<PointsEntry> milestones = [];
 
         try
         {
-            // 50 points for attending, and a milestone on the 12th or 20th of a block, committed
+            // 50 points for attending, and any milestone (every 12th and every 20th session), committed
             // with the attendance itself.
             if (sessionOutcome == SessionStatus.Attended)
-                milestone = await points.SessionAttendedAsync(session, ct);
+                milestones = await points.SessionAttendedAsync(session, ct);
 
             await db.SaveChangesAsync(ct);
 
@@ -161,7 +161,7 @@ public sealed class AttendanceService(
             return Result<AttendanceResponse>.Failure(AttendanceErrors.ConcurrencyConflict);
         }
 
-        if (milestone is not null) await pointsNotifications.EarnedAsync([milestone], ct);
+        if (milestones.Count > 0) await pointsNotifications.EarnedAsync(milestones, ct);
 
         return Result<AttendanceResponse>.Success(new AttendanceResponse(
             session.ToResponse(athleteName),

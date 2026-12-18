@@ -186,11 +186,14 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
     [InlineData(12, 1250)]
     [InlineData(13, 0)]
     [InlineData(20, 2500)]
-    [InlineData(32, 1250)]
+    [InlineData(24, 1250)]
+    [InlineData(32, 0)]
+    [InlineData(36, 1250)]
     [InlineData(40, 2500)]
-    [InlineData(52, 1250)]
-    public void Milestones_repeat_in_blocks_of_20(int session, int points) =>
-        Assert.Equal(points, PointsRules.MilestoneFor(session));
+    [InlineData(48, 1250)]
+    [InlineData(60, 3750)]
+    public void The_12_bonus_repeats_every_12_and_the_20_bonus_every_20(int session, int points) =>
+        Assert.Equal(points, PointsRules.MilestonesFor(session).Sum(x => x.Points));
 
     [Fact]
     public async Task An_attended_session_earns_50_and_the_12th_adds_1250()
