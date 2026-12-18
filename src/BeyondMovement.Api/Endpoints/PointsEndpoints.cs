@@ -44,7 +44,8 @@ public sealed record MyPointsResponse(int Balance, bool Enabled, int CurrentStre
 public sealed record PointsEntryResponse(Guid Id, int Points, PointsReason Reason, string Title, string? Note, DateTime CreatedAtUtc);
 
 public sealed record AdminTodayReplyResponse(
-    Guid Id, Guid AthleteUserId, string AthleteName, string Text, DateTime CreatedAtUtc, DateTime UpdatedAtUtc, int CurrentStreak);
+    Guid Id, Guid AthleteUserId, string AthleteName, string Text, DateTime CreatedAtUtc, DateTime UpdatedAtUtc, int CurrentStreak,
+    int RepliesThisMonth);
 
 /// <param name="Text">That day's Beyond Movement Today, as the athletes saw it.</param>
 public sealed record TodayRepliesDayResponse(DateOnly Date, string Text, int ReplyCount, IReadOnlyList<AdminTodayReplyResponse> Replies);
@@ -319,8 +320,8 @@ public static class PointsEndpoints
 
     private static async Task<IResult> SaveReply(
         SaveTodayReplyRequest request, IValidator<SaveTodayReplyRequest> validator,
-        DailyQuotes daily, PointsService points, PointsAccess access, AppDbContext db, IClock clock,
-        ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
+        DailyQuotes daily, PointsService points, PointsAccess access, PointsNotifications notifications,
+        AppDbContext db, IClock clock, ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid) return validation.ToValidationProblem(http);
@@ -331,14 +332,15 @@ public static class PointsEndpoints
         var today = await daily.TodayAsync(coachId, ct);
         var reply = await db.TodayReplies.SingleOrDefaultAsync(x => x.AthleteUserId == userId && x.Date == today.Date, ct);
         var earned = 0;
+        PointsEntry? earnedLine = null;
 
         if (reply is null)
         {
             reply = TodayReply.Write(coachId, userId, today.Date, today.Text, request.Text!, clock.UtcNow);
             db.TodayReplies.Add(reply);
-            if (await points.AddAsync(coachId, userId, PointsRules.TodayReply, PointsReason.TodayReply,
-                    $"today:{today.Date:yyyy-MM-dd}", ct) is not null)
-                earned = PointsRules.TodayReply;
+            earnedLine = await points.AddAsync(coachId, userId, PointsRules.TodayReply, PointsReason.TodayReply,
+                $"today:{today.Date:yyyy-MM-dd}", ct);
+            if (earnedLine is not null) earned = PointsRules.TodayReply;
 
             try
             {
@@ -353,6 +355,7 @@ public static class PointsEndpoints
                 reply.Edit(request.Text!, clock.UtcNow);
                 await db.SaveChangesAsync(ct);
                 earned = 0;
+                earnedLine = null;
             }
         }
         else
@@ -360,6 +363,9 @@ public static class PointsEndpoints
             reply.Edit(request.Text!, clock.UtcNow);
             await db.SaveChangesAsync(ct);
         }
+
+        // Told like any other points (and the parent gets a copy).
+        if (earnedLine is not null) await notifications.EarnedAsync([earnedLine], ct);
 
         return Results.Ok(new TodayReplySavedResponse(ToResponse(reply), earned, await points.BalanceAsync(userId, ct)));
     }
@@ -417,7 +423,8 @@ public static class PointsEndpoints
             return new TodayRepliesDayResponse(day, text, replies.Count, replies
                 .Select(x => new AdminTodayReplyResponse(
                     x.reply.Id, x.reply.AthleteUserId, x.Name, x.reply.Text, x.reply.CreatedAtUtc,
-                    x.reply.UpdatedAtUtc, streaks[x.reply.AthleteUserId].CurrentStreak))
+                    x.reply.UpdatedAtUtc, streaks[x.reply.AthleteUserId].CurrentStreak,
+                    streaks[x.reply.AthleteUserId].RepliesThisMonth))
                 .ToList());
         }).ToList();
 

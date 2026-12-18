@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Reports;
 using BeyondMovement.Api.Dashboard;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Finance.Domain;
@@ -89,7 +90,7 @@ public sealed record FinanceSummaryResponse(
 /// different days.
 /// </para>
 /// </summary>
-public sealed class FinanceSummaryReader(AppDbContext db, IClock clock)
+public sealed class FinanceSummaryReader(AppDbContext db, IClock clock, ReportExclusions exclusions)
 {
     public async Task<FinanceSummaryResponse> ReadAsync(
         Guid coachId, DashboardPeriod period, CancellationToken ct)
@@ -146,7 +147,8 @@ public sealed class FinanceSummaryReader(AppDbContext db, IClock clock)
     /// </summary>
     private Task<Totals> ReadIncomeAsync(Guid coachId, DashboardWindow window, CancellationToken ct)
     {
-        var query = db.PackagePurchases.AsNoTracking()
+        // Test accounts are left out of the coach's money.
+        var query = exclusions.Purchases(db.PackagePurchases.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasePaymentStatus.Paid);
 
         // PaidAtUtc, not CreatedAtUtc: money belongs to the period it arrived in, not the period
@@ -167,7 +169,7 @@ public sealed class FinanceSummaryReader(AppDbContext db, IClock clock)
     /// </summary>
     private Task<Totals> ReadPendingAsync(Guid coachId, DashboardWindow window, CancellationToken ct)
     {
-        var query = db.PackagePurchases.AsNoTracking()
+        var query = exclusions.Purchases(db.PackagePurchases.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == PurchasePaymentStatus.Pending);
 
         if (window.FromUtc is { } from) query = query.Where(x => x.CreatedAtUtc >= from);

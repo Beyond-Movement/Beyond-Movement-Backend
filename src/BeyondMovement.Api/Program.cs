@@ -341,6 +341,7 @@ builder.Services.AddScoped<SessionReminderJob>();
 builder.Services.AddScoped<AthleteBroadcasts>();
 builder.Services.AddScoped<WeeklyBookingReminderJob>();
 builder.Services.AddScoped<PointsAccess>();
+builder.Services.AddScoped<BeyondMovement.Api.Reports.ReportExclusions>();
 builder.Services.AddScoped<PointsService>();
 builder.Services.AddScoped<PointsNotifications>();
 builder.Services.AddScoped<DailyTodayNotificationJob>();
