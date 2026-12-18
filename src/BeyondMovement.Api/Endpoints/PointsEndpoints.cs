@@ -622,11 +622,11 @@ public static class PointsEndpoints
 
     private static string TitleFor(PointsReason reason) => reason switch
     {
-        PointsReason.TodayReply => "Replied to Beyond Movement Today",
-        PointsReason.SessionAttended => "Session attended",
-        PointsReason.PackagesBonus => "Package bonus",
-        PointsReason.MonthlyReplies => "Monthly reply bonus",
-        PointsReason.CoachAward => "From your coach",
+        PointsReason.TodayReply => "Beyond Movement Today",
+        PointsReason.SessionAttended => "From Mind To Body - Weekly Dose",
+        PointsReason.PackagesBonus => "From Mind To Body - Consistently!",
+        PointsReason.MonthlyReplies => "Beyond Movement Today Guru",
+        PointsReason.CoachAward => "Above & Beyond",
         _ => "Points"
     };
 
