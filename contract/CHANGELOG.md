@@ -7,6 +7,99 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## Points, replies to "Beyond Movement Today", and the points shop
+
+**Added.** Athletes earn points; the balance is the sum of their points history (nothing is ever
+taken away). The rules, exactly as paid, come from `GET /api/v1/points/rules` (any signed-in
+athlete or Admin): `{ rules: [{ key, title, points, description }] }`.
+
+| What | Points |
+|---|---|
+| First reply to the day's Beyond Movement Today | 20 (once a day) |
+| A session marked attended (not follow-up calls; not imported history) | 50 |
+| Every 3rd paid package (3rd, 6th, 9th …), however it was paid: the coach's *Mark as Paid* or a package she records; free and sponsored packages and imported history don't count | 1,500 |
+| Replies on at least 20 days of a month, paid on the 1st | 50 |
+| The coach's award | what she chooses |
+
+Points count from the app's launch: every session attended and every package paid in the app is
+paid (once) by the operator command `points-backfill`, dated when it happened. Imported pre-app
+history never counts.
+
+**Trying points with a few athletes first.** While the server setting `Points__PilotEmails` lists
+emails, only those athletes have points; everyone else is unaffected:
+- `GET /me/points` returns `enabled` (new). When it is `false`, the app shows **no** points tile,
+  points page or reply button. A parent reads their child's `enabled` the same way.
+- `PUT /me/today/reply` is 403 `POINTS_NOT_AVAILABLE` (new code) for an athlete without points.
+- `GET /athletes/{athleteId}/points` returns `enabled` (new), so the coach's Points card can hide.
+- `GET /points/athletes` lists only athletes with points, and `POST /points/awards` treats any
+  other athlete as unknown (404 `ATHLETE_NOT_FOUND`).
+- Sessions, package bonuses, the 9:00 call and the monthly bonus reach only athletes with points.
+- `points-backfill` refuses until the setting is removed. Removing it is the launch: `enabled`
+  becomes `true` for everyone, with no app release.
+
+**Parents** read their child's points with `X-Athlete-Id`: `GET /me/points`, `GET /me/points/history`
+and `GET /points/rules`. They can't read or write the child's reply (`/me/today` is 403 `PARENT_NOT_ALLOWED`).
+
+**Athlete:**
+- `GET /me/today` → `{ date, text, author, reply: { id, text, createdAtUtc, updatedAtUtc } | null, replyPoints }`.
+- `PUT /me/today/reply { text }` (required, max 1000) → `{ reply, pointsEarned, balance }`. It
+  creates today's reply or edits it. Only today can be replied to (the coach's calendar).
+  `pointsEarned` is 20 for the first reply and 0 for an edit. Only the coach reads replies.
+- `GET /me/points` → `{ balance }`.
+- `GET /me/points/history?page&pageSize` → a paged list of `{ id, points, reason, title, note, createdAtUtc }`,
+  newest first. `reason` is one of `TodayReply`, `SessionAttended`, `PackagesBonus`,
+  `MonthlyReplies` or `CoachAward`. For a coach award, `note` is her reason.
+
+**Admin:**
+- `GET /today-replies?page&pageSize` → paged by **day**, newest first:
+  `{ date, text, replyCount, replies: [{ id, athleteUserId, athleteName, text, createdAtUtc, updatedAtUtc, currentStreak }] }`.
+  Today is always the first entry of page 1, even with no replies yet.
+- `GET /points/athletes` → each athlete's `{ athleteUserId, name, balance, currentStreak, repliesThisMonth, lastReplyOn }`.
+  `currentStreak` counts the days in a row up to today, or up to yesterday when there is no reply
+  today yet.
+- `GET /athletes/{athleteId}/points` → `{ balance, currentStreak, repliesThisMonth, lastReplyOn }`.
+- `GET /athletes/{athleteId}/points/history` → paged, the same as the athlete's history.
+- `POST /points/awards { athleteUserIds, points (1–100000), reason (required, max 300) }` →
+  `{ awarded, points, athleteUserIds }`. If any id is not one of her athletes, the answer is
+  `404 ATHLETE_NOT_FOUND` and nothing is awarded.
+- **The shop.** Only the coach sees it for now; athletes can't spend points yet.
+  - `GET /shop-items` returns the items cheapest first: `{ id, name, description, points, imageKey, imageUrl, createdAtUtc, updatedAtUtc }`.
+  - `POST /shop-items` creates an item, `PUT /shop-items/{id}` replaces it, and
+    `DELETE /shop-items/{id}` removes it. The body is `{ name, description?, points, imageKey? }`.
+    An unknown item answers `404 SHOP_ITEM_NOT_FOUND`.
+  - **Adding a picture:**
+    1. `POST /shop-items/image-uploads { contentType, sizeBytes }` →
+       `{ imageKey, uploadUrl, method, headers, expiresAtUtc, maxSizeBytes }`.
+    2. PUT the bytes to `uploadUrl`.
+    3. Save the item with that `imageKey`.
+
+    When the item is saved, the picture is checked: it must exist and have the right size, type
+    and file signature. If not, the answer is `422 SHOP_IMAGE_INVALID`. On an edit, send
+    `imageKey` unchanged to keep the picture, or null to remove it.
+
+**Added notification types.** Older apps show them as a generic notification.
+- `BeyondMovementToday`: sent at 9:00 Cairo time to every active athlete. The title is "Good Morning, this is your
+  calling from Beyond Movement Today", and the link is `/athlete/today`.
+- `PointsEarned`: sent for coach awards, the package bonus and the monthly bonus. The link is `/athlete/points`.
+
+**Operator commands:** `points-preview` (read-only; shows imported packages for reference, which never count);
+`points-backfill-dry-run` and `points-backfill` (needs `Points__Confirm=BACKFILL-POINTS`).
+
+## The coach cancels a pending package request (soft delete)
+
+**Added.** `POST /api/v1/purchases/{id}/cancel` (Admin only, no body) returns the purchase as
+`PackagePurchaseResponse` with `paymentStatus: "Cancelled"`, `cancelledAtUtc` and
+`cancelledByUserId` (both new, nullable, null unless cancelled).
+
+- The purchase must be `Pending`. A `Paid` one answers `409 PURCHASE_ALREADY_PAID`; cancelling
+  an already cancelled one succeeds again with the same timestamp (idempotent).
+- The row is kept, so the request stays in history. A cancelled purchase can't be marked paid,
+  revised or reminded: `409 PURCHASE_CANCELLED`.
+- `PurchasePaymentStatus` gains `Cancelled`. To keep older app versions working, cancelled
+  purchases appear **only** when asked for: `GET /purchases?status=Cancelled`. The unfiltered list
+  and `GET /me/purchases/current` leave them out, so the athlete can request a package again.
+- Recorded in the audit log as `PackagePurchaseCancelled`.
+
 ## Opening balance (All Time only)
 
 **Added.** `FinanceSummaryResponse.openingBalanceMinor`: what the coach had before the app. Non-zero

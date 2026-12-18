@@ -47,10 +47,20 @@ public static class OperatorCommands
     /// <summary>Prints the full email of named accounts. Read-only; see <see cref="CoachTools"/>.</summary>
     public const string LookupAccounts = "lookup-accounts";
 
+    /// <summary>What athletes would have from their past sessions under the points rules. Read-only; see <see cref="CoachTools"/>.</summary>
+    public const string PointsPreview = "points-preview";
+
+    /// <summary>Lists what <see cref="PointsBackfill"/> would pay. Changes nothing.</summary>
+    public const string PointsBackfillDryRun = "points-backfill-dry-run";
+
+    /// <summary>Pays points for every session attended in the app since launch. Needs Points__Confirm=BACKFILL-POINTS.</summary>
+    public const string PointsBackfill = "points-backfill";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
         args is [var only] && only is Migrate or SeedAdmin or VapidKeys or ResetTestDataDryRun or ResetTestData
-                or ImportHistoryDryRun or ImportHistory or SetOpeningBalance or LookupAccounts
+                or ImportHistoryDryRun or ImportHistory or SetOpeningBalance or LookupAccounts or PointsPreview
+                or PointsBackfillDryRun or PointsBackfill
             ? only
             : null;
 
@@ -72,6 +82,9 @@ public static class OperatorCommands
                 ImportHistory => await HistoryImport.RunAsync(services, logger, apply: true, ct),
                 SetOpeningBalance => await CoachTools.SetOpeningBalanceAsync(services, logger, ct),
                 LookupAccounts => await CoachTools.LookupAccountsAsync(services, ct),
+                PointsPreview => await CoachTools.PointsPreviewAsync(services, ct),
+                PointsBackfillDryRun => await CoachTools.PointsBackfillAsync(services, apply: false, ct),
+                PointsBackfill => await CoachTools.PointsBackfillAsync(services, apply: true, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }

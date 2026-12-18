@@ -75,6 +75,8 @@ public static class NotificationLinks
     public const string AthleteHome = "/athlete";
     public const string AthleteBuy = "/athlete/buy";
     public const string AthleteBook = "/athlete/book";
+    public const string AthleteToday = "/athlete/today";
+    public const string AthletePoints = "/athlete/points";
     public static string AdminObservationRequest(Guid id) => $"/admin/profile/observation-requests/{id}";
     public static string AthleteObservationRequest(Guid id) => $"/athlete/observation-requests/{id}";
     public static string AdminConversation(Guid athleteUserId) => $"/admin/messages/{athleteUserId}";

@@ -32,7 +32,13 @@ public enum NotificationType
     FollowUpAccepted,
 
     /// <summary>To the parent: the coach declined their follow-up call.</summary>
-    FollowUpDeclined
+    FollowUpDeclined,
+
+    /// <summary>To athletes, every morning: today's "Beyond Movement Today" is waiting for a reply.</summary>
+    BeyondMovementToday,
+
+    /// <summary>To an athlete: they earned points (a coach award, a milestone or the monthly bonus).</summary>
+    PointsEarned
 }
 
 /// <summary>
