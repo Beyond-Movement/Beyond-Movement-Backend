@@ -142,6 +142,7 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         Assert.Equal("From Mind To Body - Consistently!", titles["PackagesBonus"].GetProperty("title").GetString());
         Assert.Contains("finish, not buy", titles["PackagesBonus"].GetProperty("description").GetString());
         Assert.Equal("Above & Beyond", titles["CoachAward"].GetProperty("title").GetString());
+        Assert.DoesNotContain(rules.GetProperty("rules").EnumerateArray(), x => x.GetProperty("description").GetString()!.Contains("points"));
     }
 
     [Fact]
@@ -269,7 +270,7 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         Assert.Equal("SessionAttended", Assert.Single(await HistoryAsync(athlete)).GetProperty("reason").GetString());
         var told = Assert.Single(await WithDbAsync(db => db.Notifications
             .Where(x => x.RecipientUserId == athleteId && x.Type == NotificationType.PointsEarned).ToListAsync()));
-        Assert.Equal("You earned 50 points", told.Title);
+        Assert.Equal("You earned 50 tokens", told.Title);
     }
 
     [Fact]
@@ -322,7 +323,7 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         var bonus = (await HistoryAsync(athlete)).Single(x => x.GetProperty("reason").GetString() == "PackagesBonus");
         Assert.Equal("Your 3rd package", bonus.GetProperty("note").GetString());
         Assert.True(await WithDbAsync(db => db.Notifications.AnyAsync(x => x.RecipientUserId == athleteId
-            && x.Type == NotificationType.PointsEarned && x.Title == "You earned 1,500 points")));
+            && x.Type == NotificationType.PointsEarned && x.Title == "You earned 1,500 tokens")));
 
         // Closing a used-up package again changes nothing.
         var usedUp = await WithDbAsync(db => db.PurchasedPackages.Where(x => x.AthleteProfileId == profileId)
