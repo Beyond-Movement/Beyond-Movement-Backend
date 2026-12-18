@@ -138,7 +138,7 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         Assert.Equal("Beyond Movement Today", titles["TodayReply"].GetProperty("title").GetString());
         Assert.Equal("From Mind To Body - Weekly Dose", titles["SessionAttended"].GetProperty("title").GetString());
         Assert.Equal("Beyond Movement Today Guru", titles["MonthlyReplies"].GetProperty("title").GetString());
-        Assert.Equal("", titles["MonthlyReplies"].GetProperty("description").GetString());
+        Assert.Equal("Record 20 Beyond Movement Today responses a month.", titles["MonthlyReplies"].GetProperty("description").GetString());
         Assert.Equal("From Mind To Body - Consistently!", titles["PackagesBonus"].GetProperty("title").GetString());
         Assert.Contains("finish, not buy", titles["PackagesBonus"].GetProperty("description").GetString());
         Assert.Equal("Above & Beyond", titles["CoachAward"].GetProperty("title").GetString());
