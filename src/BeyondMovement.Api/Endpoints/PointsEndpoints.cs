@@ -35,7 +35,9 @@ public sealed record TodayReplySavedResponse(TodayReplyResponse Reply, int Point
 /// False while points are tried by a few athletes first and this athlete is not one of them: the
 /// app shows no points screens or reply button. True for everyone once points launch.
 /// </param>
-public sealed record MyPointsResponse(int Balance, bool Enabled);
+/// <param name="CurrentStreak">Days in a row replying to Beyond Movement Today, up to today (or yesterday when today has no reply yet).</param>
+/// <param name="RepliesThisMonth">Days replied this month, towards the monthly bonus.</param>
+public sealed record MyPointsResponse(int Balance, bool Enabled, int CurrentStreak, int RepliesThisMonth);
 
 /// <param name="Title">A label for the line, ready to show.</param>
 /// <param name="Note">The coach's reason for an award, or detail such as "Your 12th session".</param>
@@ -178,11 +180,12 @@ public static class PointsEndpoints
         me.MapGet("/points", MyPoints)
             .ParentActsForAthlete()
             .WithName("GetMyPoints")
-            .WithSummary("The athlete's points balance, and whether they have points yet.")
+            .WithSummary("The athlete's points balance, reply streak, and whether they have points yet.")
             .WithDescription(
                 "enabled is false while points are being tried by a few athletes first and this " +
                 "athlete is not one of them: show no points tile, points page or reply button. " +
-                "Once points launch it is true for everyone.")
+                "Once points launch it is true for everyone. currentStreak is the days in a row " +
+                "replying to Beyond Movement Today; repliesThisMonth counts towards the monthly bonus.")
             .Produces<MyPointsResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status401Unauthorized, ProblemJson)
             .Produces<ApiProblemDetails>(StatusCodes.Status403Forbidden, ProblemJson);
@@ -364,8 +367,10 @@ public static class PointsEndpoints
     private static async Task<IResult> MyPoints(
         PointsService points, PointsAccess access, ClaimsPrincipal principal, CancellationToken ct)
     {
-        if (!principal.TryGetIdentity(out var userId, out _)) return Results.Unauthorized();
-        return Results.Ok(new MyPointsResponse(await points.BalanceAsync(userId, ct), await access.IsOnAsync(userId, ct)));
+        if (!principal.TryGetIdentity(out var userId, out var coachId)) return Results.Unauthorized();
+        var streak = (await points.StreaksAsync(coachId, [userId], ct))[userId];
+        return Results.Ok(new MyPointsResponse(await points.BalanceAsync(userId, ct), await access.IsOnAsync(userId, ct),
+            streak.CurrentStreak, streak.RepliesThisMonth));
     }
 
     private static async Task<IResult> MyHistory(

@@ -1788,10 +1788,13 @@ paths:
     get:
       tags:
       - Points
-      summary: The athlete's points balance, and whether they have points yet.
+      summary: The athlete's points balance, reply streak, and whether they have points
+        yet.
       description: 'enabled is false while points are being tried by a few athletes
         first and this athlete is not one of them: show no points tile, points page
-        or reply button. Once points launch it is true for everyone.'
+        or reply button. Once points launch it is true for everyone. currentStreak
+        is the days in a row replying to Beyond Movement Today; repliesThisMonth counts
+        towards the monthly bonus.'
       operationId: GetMyPoints
       responses:
         '200':
@@ -9469,6 +9472,8 @@ components:
       required:
       - balance
       - enabled
+      - currentStreak
+      - repliesThisMonth
       type: object
       properties:
         balance:
@@ -9476,6 +9481,12 @@ components:
           format: int32
         enabled:
           type: boolean
+        currentStreak:
+          type: integer
+          format: int32
+        repliesThisMonth:
+          type: integer
+          format: int32
     MyTodayResponse:
       required:
       - date

@@ -7,6 +7,15 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-18: the athlete's reply streak
+
+`GET /me/points` returns two new fields (additive):
+- `currentStreak`: days in a row the athlete replied to Beyond Movement Today, up to today (or
+  yesterday when today has no reply yet). 0 when there is no streak.
+- `repliesThisMonth`: days replied this month, towards the 20-day monthly bonus.
+
+A parent reading their child's points (`X-Athlete-Id`) gets the child's.
+
 ## Points, replies to "Beyond Movement Today", and the points shop
 
 **Added.** Athletes earn points; the balance is the sum of their points history (nothing is ever
