@@ -101,6 +101,10 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
         Assert.Equal(0, edited.GetProperty("pointsEarned").GetInt32());
         Assert.Equal(20, edited.GetProperty("balance").GetInt32());
 
+        var mine = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/points");
+        Assert.Equal(1, mine.GetProperty("currentStreak").GetInt32());
+        Assert.Equal(1, mine.GetProperty("repliesThisMonth").GetInt32());
+
         var again = await athlete.GetFromJsonAsync<JsonElement>("/api/v1/me/today");
         Assert.Equal("Stay calm, breathe, focus.", again.GetProperty("reply").GetProperty("text").GetString());
 
