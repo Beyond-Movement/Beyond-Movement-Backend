@@ -1,3 +1,4 @@
+using BeyondMovement.Api.Reports;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Scheduling.Domain;
 using BeyondMovement.SharedKernel;
@@ -22,7 +23,7 @@ namespace BeyondMovement.Api.Dashboard;
 /// query per row.
 /// </para>
 /// </summary>
-public sealed class AdminDashboardReader(AppDbContext db, IClock clock)
+public sealed class AdminDashboardReader(AppDbContext db, IClock clock, ReportExclusions exclusions)
 {
     /// <summary>
     /// What the Admin Home screen shows by default. Three fits the card list without scrolling.
@@ -69,8 +70,9 @@ public sealed class AdminDashboardReader(AppDbContext db, IClock clock)
         DashboardWindow window,
         CancellationToken ct)
     {
-        // Imported history (before the app) is not the coach's work in this period.
-        var query = db.Sessions.AsNoTracking()
+        // Imported history (before the app) is not the coach's work in this period, and test
+        // accounts are not her work at all.
+        var query = exclusions.Sessions(db.Sessions.AsNoTracking())
             .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported);
 
         // ScheduledStartUtc, not AttendedAtUtc: a session belongs to the period it happened in,

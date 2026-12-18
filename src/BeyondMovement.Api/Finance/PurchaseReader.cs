@@ -1,4 +1,5 @@
-﻿using BeyondMovement.Infrastructure;
+﻿using BeyondMovement.Api.Reports;
+using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Finance.Contracts;
 using BeyondMovement.Modules.Finance.Domain;
 using BeyondMovement.SharedKernel;
@@ -16,7 +17,7 @@ namespace BeyondMovement.Api.Finance;
 /// join in one of them — would silently drop payment history rather than fail.
 /// </para>
 /// </summary>
-public sealed class PurchaseReader(AppDbContext db)
+public sealed class PurchaseReader(AppDbContext db, ReportExclusions exclusions)
 {
     /// <summary>The athlete's label as it stands now, for a purchase being written by a handler.</summary>
     public async Task<AthleteLabel> LabelAsync(Guid athleteUserId, CancellationToken ct = default)
@@ -52,7 +53,9 @@ public sealed class PurchaseReader(AppDbContext db)
         query = status is { } wanted
             ? query.Where(x => x.Status == wanted)
             : query.Where(x => x.Status != PurchasePaymentStatus.Cancelled);
+        // The Income list leaves test accounts out; their own profile still lists them.
         if (athleteUserId is { } user) query = query.Where(x => x.AthleteUserId == user);
+        else query = exclusions.Purchases(query);
 
         var total = await query.CountAsync(ct);
 

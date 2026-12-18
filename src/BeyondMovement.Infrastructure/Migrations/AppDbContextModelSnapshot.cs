@@ -1496,6 +1496,9 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("Imported")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

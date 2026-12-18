@@ -7860,6 +7860,7 @@ components:
       - createdAtUtc
       - updatedAtUtc
       - currentStreak
+      - repliesThisMonth
       type: object
       properties:
         id:
@@ -7879,6 +7880,9 @@ components:
           type: string
           format: date-time
         currentStreak:
+          type: integer
+          format: int32
+        repliesThisMonth:
           type: integer
           format: int32
     AnnouncementResponse:

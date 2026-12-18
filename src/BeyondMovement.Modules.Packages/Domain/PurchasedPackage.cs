@@ -85,6 +85,13 @@ public sealed class PurchasedPackage
     public DateTime UpdatedAtUtc { get; private set; }
 
     /// <summary>
+    /// When the package ended: used up, or closed early while still active. Null while active, and
+    /// for packages that ended before this was recorded (2026-12-18), which is what makes the
+    /// points package bonus count from each athlete's package of that day onwards.
+    /// </summary>
+    public DateTime? EndedAtUtc { get; private set; }
+
+    /// <summary>
     /// Brought in from the coach's records from before the app, as history only: no payment
     /// stands behind it, so it never appears in Finance.
     /// </summary>
@@ -176,7 +183,10 @@ public sealed class PurchasedPackage
         UsedSessions += count;
 
         if (RemainingSessions == 0)
+        {
             Status = PurchasedPackageStatus.Completed;
+            EndedAtUtc = nowUtc;
+        }
 
         UpdatedAtUtc = nowUtc;
         return Result.Success();
@@ -191,6 +201,8 @@ public sealed class PurchasedPackage
         if (Status == PurchasedPackageStatus.Closed)
             return Result.Failure(PackageErrors.PackageAlreadyClosed);
 
+        // A used-up package that is closed afterwards ended when it was used up.
+        if (Status == PurchasedPackageStatus.Active) EndedAtUtc = nowUtc;
         Status = PurchasedPackageStatus.Closed;
         UpdatedAtUtc = nowUtc;
         return Result.Success();

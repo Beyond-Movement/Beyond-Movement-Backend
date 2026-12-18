@@ -39,7 +39,7 @@ namespace BeyondMovement.Api.Attendance;
 /// </summary>
 public sealed class AttendanceService(
     AppDbContext db, IClock clock, IAuditLogger audit, PurchasedPackageFeatureReader features,
-    PointsService points)
+    PointsService points, PointsNotifications pointsNotifications)
 {
     public async Task<Result<AttendanceResponse>> ResolveAsync(
         Guid coachId, Guid actorUserId, Guid sessionId, AttendanceOutcome outcome,
@@ -136,14 +136,20 @@ public sealed class AttendanceService(
         }
 
 
+        var earned = new List<PointsEntry>();
         try
         {
-            // 50 points for attending, committed
-            // with the attendance itself.
-            if (sessionOutcome == SessionStatus.Attended)
-                await points.SessionAttendedAsync(session, ct);
+            // 50 points for attending, committed with the attendance itself.
+            if (sessionOutcome == SessionStatus.Attended
+                && await points.SessionAttendedAsync(session, ct) is { } attendedPoints)
+                earned.Add(attendedPoints);
 
             await db.SaveChangesAsync(ct);
+
+            // A package this used up may complete the athlete's 3rd, 6th … finished package.
+            if (package?.Status == PurchasedPackageStatus.Completed
+                && await points.PackageEndedAsync(package, ct) is { } bonus)
+                earned.Add(bonus);
 
             // Consumed value moving is exactly what the audit log exists for. Inside the
             // transaction, so a rolled-back deduction cannot leave behind a log entry claiming
@@ -159,6 +165,8 @@ public sealed class AttendanceService(
             await transaction.RollbackAsync(ct);
             return Result<AttendanceResponse>.Failure(AttendanceErrors.ConcurrencyConflict);
         }
+
+        if (earned.Count > 0) await pointsNotifications.EarnedAsync(earned, ct);
 
 
         return Result<AttendanceResponse>.Success(new AttendanceResponse(
