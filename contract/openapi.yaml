@@ -7224,7 +7224,7 @@ paths:
         ChatMessage, OneSessionRemaining, PackageDepleted, PurchaseRequested, PaymentConfirmed,
         PaymentReminder, ObservationRequested, ObservationAccepted, ObservationDeclined,
         Announcement, WeeklyBookingReminder, ParentLinked, FollowUpRequested, FollowUpAccepted,
-        FollowUpDeclined, BeyondMovementToday, PointsEarned.'
+        FollowUpDeclined, BeyondMovementToday, PointsEarned, TodayReplyShared.'
       operationId: ListNotifications
       parameters:
       - name: before
@@ -7326,7 +7326,7 @@ paths:
       tags:
       - Notifications
       summary: The caller's notification switches. A user who never changed them has
-        all three on.
+        all four on.
       operationId: GetNotificationPreferences
       responses:
         '200':
@@ -7341,11 +7341,14 @@ paths:
       tags:
       - Notifications
       summary: Replace the caller's notification switches.
-      description: 'Full replacement: send all three. pushEnabled stops pushes to
-        every device the user has, emailEnabled stops notification emails (invitations
-        and password resets are not notifications and always send), sessionRemindersEnabled
-        stops the 24-hour and 1-hour session reminders altogether. Nothing switches
-        off the Notifications Centre itself.'
+      description: 'Full replacement: send the first three; todayRepliesEnabled is
+        optional and, left out, keeps its value. pushEnabled stops pushes to every
+        device the user has, emailEnabled stops notification emails (invitations and
+        password resets are not notifications and always send), sessionRemindersEnabled
+        stops the 24-hour and 1-hour session reminders altogether. todayRepliesEnabled
+        is the coach''s: on, she is told (Centre and push, never email) when an athlete
+        shares their first response of the day to Beyond Movement Today; edits are
+        not told. Nothing switches off the Notifications Centre itself.'
       operationId: UpdateNotificationPreferences
       requestBody:
         content:
@@ -9547,6 +9550,7 @@ components:
       - pushEnabled
       - emailEnabled
       - sessionRemindersEnabled
+      - todayRepliesEnabled
       type: object
       properties:
         pushEnabled:
@@ -9554,6 +9558,8 @@ components:
         emailEnabled:
           type: boolean
         sessionRemindersEnabled:
+          type: boolean
+        todayRepliesEnabled:
           type: boolean
     NotificationResponse:
       required:
@@ -9614,6 +9620,7 @@ components:
       - FollowUpDeclined
       - BeyondMovementToday
       - PointsEarned
+      - TodayReplyShared
       type: string
     ObservationKind:
       enum:
@@ -11330,6 +11337,10 @@ components:
           type: boolean
         sessionRemindersEnabled:
           type: boolean
+        todayRepliesEnabled:
+          type:
+          - 'null'
+          - boolean
     UpdateParentProfileRequest:
       required:
       - fullName

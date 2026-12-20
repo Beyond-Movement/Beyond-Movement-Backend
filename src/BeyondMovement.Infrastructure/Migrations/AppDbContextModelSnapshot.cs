@@ -1309,6 +1309,9 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.Property<bool>("SessionRemindersEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("TodayRepliesEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 

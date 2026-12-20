@@ -38,7 +38,13 @@ public enum NotificationType
     BeyondMovementToday,
 
     /// <summary>To an athlete: they earned points (a coach award, a milestone or the monthly bonus).</summary>
-    PointsEarned
+    PointsEarned,
+
+    /// <summary>
+    /// To the coach, unless she switched it off: an athlete shared their first response to the
+    /// day's "Beyond Movement Today". Edits to it are not told again.
+    /// </summary>
+    TodayReplyShared
 }
 
 /// <summary>
@@ -286,6 +292,10 @@ public sealed class NotificationPreference
     public bool PushEnabled { get; private set; } = true;
     public bool EmailEnabled { get; private set; } = true;
     public bool SessionRemindersEnabled { get; private set; } = true;
+
+    /// <summary>The coach's: hear about each athlete's first response to Beyond Movement Today. On unless she turns it off.</summary>
+    public bool TodayRepliesEnabled { get; private set; } = true;
+
     public DateTime UpdatedAtUtc { get; private set; }
 
     private NotificationPreference() { }   // EF Core
@@ -293,11 +303,13 @@ public sealed class NotificationPreference
     public static NotificationPreference Defaults(Guid userId, DateTime nowUtc) =>
         new() { UserId = userId, UpdatedAtUtc = nowUtc };
 
-    public void Update(bool push, bool email, bool sessionReminders, DateTime nowUtc)
+    /// <param name="todayReplies">Null keeps the current value: an older app does not send it.</param>
+    public void Update(bool push, bool email, bool sessionReminders, bool? todayReplies, DateTime nowUtc)
     {
         PushEnabled = push;
         EmailEnabled = email;
         SessionRemindersEnabled = sessionReminders;
+        TodayRepliesEnabled = todayReplies ?? TodayRepliesEnabled;
         UpdatedAtUtc = nowUtc;
     }
 }

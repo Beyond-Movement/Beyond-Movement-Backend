@@ -128,6 +128,55 @@ public sealed class PointsTests(PointsApiFactory factory) : IClassFixture<Points
     }
 
     [Fact]
+    public async Task The_coach_hears_about_a_first_reply_unless_she_switches_it_off()
+    {
+        var admin = await AdminAsync();
+        var coachId = await WithDbAsync(db => db.Users.Where(x => x.Email == ApiFactory.AdminEmail).Select(x => x.Id).SingleAsync());
+
+        Task<List<Notification>> CoachHeardAsync(Guid replyId) => WithDbAsync(db => db.Notifications
+            .Where(x => x.RecipientUserId == coachId && x.Type == NotificationType.TodayReplyShared && x.SubjectId == replyId)
+            .ToListAsync());
+
+        static async Task<Guid> ReplyAsync(HttpClient athlete, string text) =>
+            (await (await athlete.PutAsJsonAsync("/api/v1/me/today/reply", new { text }))
+                .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reply").GetProperty("id").GetGuid();
+
+        // On from the start.
+        var defaults = await admin.GetFromJsonAsync<JsonElement>("/api/v1/notifications/preferences");
+        Assert.True(defaults.GetProperty("todayRepliesEnabled").GetBoolean());
+
+        var (athleteId, athlete) = await AthleteAsync();
+        var replyId = await ReplyAsync(athlete, "Breathe first.");
+        await ReplyAsync(athlete, "Breathe first, then act.");   // an edit: not news
+
+        var heard = Assert.Single(await CoachHeardAsync(replyId));
+        Assert.Equal("/admin/profile/today-responses", heard.Link);
+        var name = await WithDbAsync(db => db.Users.Where(x => x.Id == athleteId).Select(x => x.FullName).SingleAsync());
+        Assert.Contains(name!, heard.Body);
+        Assert.False(heard.EmailWanted);
+
+        try
+        {
+            var off = await admin.PutAsJsonAsync("/api/v1/notifications/preferences",
+                new { pushEnabled = true, emailEnabled = true, sessionRemindersEnabled = true, todayRepliesEnabled = false });
+            Assert.False((await off.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("todayRepliesEnabled").GetBoolean());
+
+            // An older app saves the three switches it knows: the fourth stays as it was.
+            var older = await admin.PutAsJsonAsync("/api/v1/notifications/preferences",
+                new { pushEnabled = true, emailEnabled = true, sessionRemindersEnabled = true });
+            Assert.False((await older.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("todayRepliesEnabled").GetBoolean());
+
+            var (_, quiet) = await AthleteAsync();
+            Assert.Empty(await CoachHeardAsync(await ReplyAsync(quiet, "Unheard.")));
+        }
+        finally
+        {
+            await admin.PutAsJsonAsync("/api/v1/notifications/preferences",
+                new { pushEnabled = true, emailEnabled = true, sessionRemindersEnabled = true, todayRepliesEnabled = true });
+        }
+    }
+
+    [Fact]
     public async Task The_rules_carry_the_coachs_names()
     {
         var (_, client) = await AthleteAsync();

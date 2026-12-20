@@ -26,15 +26,19 @@ public sealed record NotificationPageResponse(
     int UnreadCount,
     string? NextCursor);
 
+/// <param name="TodayRepliesEnabled">The coach's switch: hear about each athlete's first response to Beyond Movement Today. On by default. Only the coach's switch is used.</param>
 public sealed record NotificationPreferencesResponse(
     bool PushEnabled,
     bool EmailEnabled,
-    bool SessionRemindersEnabled);
+    bool SessionRemindersEnabled,
+    bool TodayRepliesEnabled);
 
+/// <param name="TodayRepliesEnabled">Optional: left out (as older apps do), it keeps its current value.</param>
 public sealed record UpdateNotificationPreferencesRequest(
     bool PushEnabled,
     bool EmailEnabled,
-    bool SessionRemindersEnabled);
+    bool SessionRemindersEnabled,
+    bool? TodayRepliesEnabled = null);
 
 /// <summary>The browser's PushSubscription, as <c>subscription.toJSON()</c> produces it.</summary>
 public sealed record SavePushSubscriptionRequest(string Endpoint, PushSubscriptionKeys Keys);

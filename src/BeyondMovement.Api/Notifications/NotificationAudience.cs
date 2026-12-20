@@ -72,6 +72,7 @@ public static class NotificationLinks
     public static string AthleteSession(Guid sessionId) => $"/athlete/sessions/{sessionId}";
     public static string AdminAthlete(Guid athleteUserId) => $"/admin/athletes/{athleteUserId}";
     public const string AdminPayments = "/admin/profile/payments";
+    public const string AdminTodayResponses = "/admin/profile/today-responses";
     public const string AthleteHome = "/athlete";
     public const string AthleteBuy = "/athlete/buy";
     public const string AthleteBook = "/athlete/book";

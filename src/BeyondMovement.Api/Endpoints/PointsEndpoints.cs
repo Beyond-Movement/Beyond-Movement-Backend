@@ -333,6 +333,7 @@ public static class PointsEndpoints
         var reply = await db.TodayReplies.SingleOrDefaultAsync(x => x.AthleteUserId == userId && x.Date == today.Date, ct);
         var earned = 0;
         PointsEntry? earnedLine = null;
+        var shared = false;
 
         if (reply is null)
         {
@@ -345,6 +346,7 @@ public static class PointsEndpoints
             try
             {
                 await db.SaveChangesAsync(ct);
+                shared = true;
             }
             catch (DbUpdateException)
             {
@@ -366,6 +368,9 @@ public static class PointsEndpoints
 
         // Told like any other points (and the parent gets a copy).
         if (earnedLine is not null) await notifications.EarnedAsync([earnedLine], ct);
+
+        // The coach hears about the first response of the day only (unless she turned it off), not edits.
+        if (shared) await notifications.ReplySharedAsync(coachId, userId, reply.Id, ct);
 
         return Results.Ok(new TodayReplySavedResponse(ToResponse(reply), earned, await points.BalanceAsync(userId, ct)));
     }
