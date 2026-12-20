@@ -179,8 +179,39 @@ public sealed class PointsService(AppDbContext db, IClock clock, PointsAccess ac
 }
 
 /// <summary>Tells athletes about points they did not earn by tapping something themselves.</summary>
-public sealed class PointsNotifications(NotificationPublisher publisher)
+public sealed class PointsNotifications(
+    NotificationPublisher publisher, AppDbContext db, ILogger<PointsNotifications> logger)
 {
+    /// <summary>
+    /// An athlete shared their first response of the day: the coach hears about it, unless she
+    /// switched "Beyond Movement Today responses" off. Never by email. Never throws: the reply
+    /// is already saved.
+    /// </summary>
+    public async Task ReplySharedAsync(Guid coachId, Guid athleteUserId, Guid replyId, CancellationToken ct)
+    {
+        try
+        {
+            // No preferences row means she never changed them: on.
+            var off = await db.NotificationPreferences.AsNoTracking()
+                .AnyAsync(x => x.UserId == coachId && !x.TodayRepliesEnabled, ct);
+            if (off) return;
+
+            var name = await db.Users.AsNoTracking().Where(x => x.Id == athleteUserId)
+                .Select(x => x.FullName ?? x.Email).SingleOrDefaultAsync(ct);
+            if (name is null) return;
+
+            await publisher.PublishAsync(new NotificationDraft(
+                coachId, NotificationType.TodayReplyShared,
+                "New Beyond Movement Today response",
+                $"{name} shared a response to today's Beyond Movement Today.",
+                NotificationLinks.AdminTodayResponses, replyId, $"today-reply:{replyId}"), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not tell the coach about today-reply {ReplyId}", replyId);
+        }
+    }
+
     public Task EarnedAsync(IEnumerable<PointsEntry> entries, CancellationToken ct) =>
         publisher.PublishAsync(entries.Select(x => new NotificationDraft(
             x.AthleteUserId, NotificationType.PointsEarned,

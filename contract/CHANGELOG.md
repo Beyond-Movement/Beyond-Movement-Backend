@@ -7,6 +7,25 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-20: the coach can hear about Beyond Movement Today responses
+
+**Additive.** A fourth notification switch, for the coach.
+
+- `GET /notifications/preferences` gains `todayRepliesEnabled` (boolean). It is **on** to start
+  with, including for existing users, until she turns it off.
+- `PUT /notifications/preferences` accepts `todayRepliesEnabled` (optional, nullable). Left
+  out, as older apps do, it keeps its current value. The other three stay required.
+- While it is on, an athlete's **first** response of the day (`PUT /me/today/reply`) sends the
+  coach a notification of the new type **`TodayReplyShared`**:
+  - title "New Beyond Movement Today response";
+  - body "{athlete} shared a response to today's Beyond Movement Today.";
+  - link `/admin/profile/today-responses`, and `subjectId` is the reply's id.
+- Edits to a response are not told again. It goes to the Centre and by push, never by email.
+- The app should show the switch on the coach's Notification settings only. Older apps show
+  the new type as a generic notification.
+
+---
+
 ## 2026-12-19: tokens, not points, in user-facing text
 
 Text only; no field or code changes (fields keep their `points` names). Points notifications are

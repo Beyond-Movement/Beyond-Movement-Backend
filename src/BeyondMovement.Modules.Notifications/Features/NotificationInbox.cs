@@ -120,8 +120,8 @@ public sealed class NotificationInbox(INotificationsDbContext db, IClock clock)
     {
         var row = await db.NotificationPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct);
         return row is null
-            ? new NotificationPreferencesResponse(true, true, true)
-            : new NotificationPreferencesResponse(row.PushEnabled, row.EmailEnabled, row.SessionRemindersEnabled);
+            ? new NotificationPreferencesResponse(true, true, true, true)
+            : ToResponse(row);
     }
 
     public async Task<NotificationPreferencesResponse> UpdatePreferencesAsync(
@@ -136,7 +136,7 @@ public sealed class NotificationInbox(INotificationsDbContext db, IClock clock)
             db.NotificationPreferences.Add(row);
         }
 
-        row.Update(request.PushEnabled, request.EmailEnabled, request.SessionRemindersEnabled, now);
+        row.Update(request.PushEnabled, request.EmailEnabled, request.SessionRemindersEnabled, request.TodayRepliesEnabled, now);
 
         try
         {
@@ -148,8 +148,11 @@ public sealed class NotificationInbox(INotificationsDbContext db, IClock clock)
             return await RetryUpdateAsync(userId, request, ct);
         }
 
-        return new NotificationPreferencesResponse(row.PushEnabled, row.EmailEnabled, row.SessionRemindersEnabled);
+        return ToResponse(row);
     }
+
+    private static NotificationPreferencesResponse ToResponse(NotificationPreference row) =>
+        new(row.PushEnabled, row.EmailEnabled, row.SessionRemindersEnabled, row.TodayRepliesEnabled);
 
     private async Task<NotificationPreferencesResponse> RetryUpdateAsync(
         Guid userId, UpdateNotificationPreferencesRequest request, CancellationToken ct)
@@ -160,9 +163,10 @@ public sealed class NotificationInbox(INotificationsDbContext db, IClock clock)
                 .SetProperty(x => x.PushEnabled, request.PushEnabled)
                 .SetProperty(x => x.EmailEnabled, request.EmailEnabled)
                 .SetProperty(x => x.SessionRemindersEnabled, request.SessionRemindersEnabled)
+                .SetProperty(x => x.TodayRepliesEnabled, x => request.TodayRepliesEnabled ?? x.TodayRepliesEnabled)
                 .SetProperty(x => x.UpdatedAtUtc, now), ct);
 
-        return new NotificationPreferencesResponse(request.PushEnabled, request.EmailEnabled, request.SessionRemindersEnabled);
+        return ToResponse(await db.NotificationPreferences.AsNoTracking().SingleAsync(x => x.UserId == userId, ct));
     }
 
     // ------------------------------------------------------- push subscriptions

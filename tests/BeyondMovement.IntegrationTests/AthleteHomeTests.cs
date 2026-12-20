@@ -142,7 +142,7 @@ public sealed class AthleteHomeTests(AthleteHomeApiFactory factory) : IClassFixt
         await WithDbAsync(async db =>
         {
             var preferences = NotificationPreference.Defaults(quiet, DateTime.UtcNow);
-            preferences.Update(push: true, email: true, sessionReminders: false, DateTime.UtcNow);
+            preferences.Update(push: true, email: true, sessionReminders: false, todayReplies: null, DateTime.UtcNow);
             db.NotificationPreferences.Add(preferences);
             return await db.SaveChangesAsync();
         });
