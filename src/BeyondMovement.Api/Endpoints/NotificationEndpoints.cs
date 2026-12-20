@@ -59,17 +59,20 @@ public static class NotificationEndpoints
 
         group.MapGet("/preferences", GetPreferences)
             .WithName("GetNotificationPreferences")
-            .WithSummary("The caller's notification switches. A user who never changed them has all three on.")
+            .WithSummary("The caller's notification switches. A user who never changed them has all four on.")
             .Produces<NotificationPreferencesResponse>();
 
         group.MapPut("/preferences", PutPreferences)
             .WithName("UpdateNotificationPreferences")
             .WithSummary("Replace the caller's notification switches.")
             .WithDescription(
-                "Full replacement: send all three. pushEnabled stops pushes to every device the user has, " +
+                "Full replacement: send the first three; todayRepliesEnabled is optional and, left out, keeps " +
+                "its value. pushEnabled stops pushes to every device the user has, " +
                 "emailEnabled stops notification emails (invitations and password resets are not " +
                 "notifications and always send), sessionRemindersEnabled stops the 24-hour and 1-hour " +
-                "session reminders altogether. Nothing switches off the Notifications Centre itself.")
+                "session reminders altogether. todayRepliesEnabled is the coach's: on, she is told (Centre " +
+                "and push, never email) when an athlete shares their first response of the day to Beyond " +
+                "Movement Today; edits are not told. Nothing switches off the Notifications Centre itself.")
             .Produces<NotificationPreferencesResponse>();
 
         group.MapGet("/push/public-key", PublicKey)
