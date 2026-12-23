@@ -7,6 +7,19 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-23: The coach's list of letters
+
+**Additive.** One new endpoint; nothing existing changes.
+
+- `GET /letters` (`AdminOnly`) → `CoachLettersResponse { year, letters: CoachLetterListItem[] }`.
+  One row per letter started this year, drafts included, **without the text**:
+  `athleteUserId`, `athleteName` (nullable), `state` (`Draft | Sealed | Open | Closed`),
+  `photoCount`, `sealedAtUtc`, `opensAtUtc`, `updatedAtUtc`. Sealed and open letters first, then
+  drafts, each by name. Open one with `GET /athletes/{athleteUserId}/letter`.
+
+The demo clock can also run in minutes (`Letters__DemoMinutes`, which wins over
+`Letters__DemoHours`): `demo` is unchanged; work the pace out from `sealedAtUtc`/`opensAtUtc`.
+
 ## 2026-12-23: "Letter to my 2027 self"
 
 **Additive.** New endpoints only; nothing existing changes. Off for everyone until the server

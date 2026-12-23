@@ -161,6 +161,24 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/letters:
+    get:
+      tags:
+      - Letters
+      summary: Every athlete's letter for this year, for the coach.
+      description: One row per letter that has been started (drafts included), without
+        the text. Open one with GET /athletes/{athleteUserId}/letter. Sealed and open
+        letters come first, then drafts, each by athlete name.
+      operationId: ListLetters
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachLettersResponse'
+      security:
+      - bearerAuth: []
   /api/v1/me/announcements:
     get:
       tags:
@@ -2270,8 +2288,8 @@ paths:
         it. filledMonths (0-12) is the one number the logo, month name and dots come
         from, worked out on the server in Cairo time; monthsLeft is 12 minus it. firstOpen
         is true the first time an Open letter is fetched before POST /me/letter/opened.
-        demo is true while the demo clock is on, when a letter opens hours after sealing
-        rather than on 31 Dec.'
+        demo is true while the demo clock is on, when a letter opens minutes or hours
+        after sealing rather than on 31 Dec.'
       operationId: GetMyLetter
       responses:
         '200':
@@ -9034,6 +9052,42 @@ components:
         maxSizeBytes:
           type: integer
           format: int64
+    CoachLetterListItem:
+      required:
+      - athleteUserId
+      - athleteName
+      - state
+      - photoCount
+      - sealedAtUtc
+      - opensAtUtc
+      - updatedAtUtc
+      type: object
+      properties:
+        athleteUserId:
+          type: string
+          format: uuid
+        athleteName:
+          type:
+          - 'null'
+          - string
+        state:
+          $ref: '#/components/schemas/LetterState'
+        photoCount:
+          type: integer
+          format: int32
+        sealedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        opensAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
     CoachLetterResponse:
       required:
       - athleteUserId
@@ -9077,6 +9131,19 @@ components:
         updatedAtUtc:
           type: string
           format: date-time
+    CoachLettersResponse:
+      required:
+      - year
+      - letters
+      type: object
+      properties:
+        year:
+          type: integer
+          format: int32
+        letters:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoachLetterListItem'
     CompleteProfileRequest:
       required:
       - fullName
@@ -11859,6 +11926,7 @@ tags:
 - name: Sports
 - name: Quotes
 - name: Points
+- name: Letters
 - name: Announcements
 - name: Reports
 - name: Pricing
@@ -11870,7 +11938,6 @@ tags:
 - name: Notifications
 - name: Invitations
 - name: Athletes
-- name: Letters
 - name: Parents
 - name: Follow-up calls
 - name: Package options

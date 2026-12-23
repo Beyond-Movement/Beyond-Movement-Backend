@@ -15,6 +15,8 @@ namespace BeyondMovement.Api.Letters;
 /// <item><c>Letters__Year</c>: the year letters are written to (2027 unless set).</item>
 /// <item><c>Letters__DemoHours</c>: when set, a letter sealed now opens this many hours later and
 /// its countdown runs in hours rather than months, so the coach can watch the whole journey.</item>
+/// <item><c>Letters__DemoMinutes</c>: the same in minutes (12 = one "month" a minute). Wins over
+/// hours when both are set.</item>
 /// </list>
 /// </summary>
 public sealed class LetterSettings(AppDbContext db, IConfiguration config)
@@ -23,12 +25,16 @@ public sealed class LetterSettings(AppDbContext db, IConfiguration config)
     public const string OpenToAllKey = "Letters:OpenToAll";
     public const string YearKey = "Letters:Year";
     public const string DemoHoursKey = "Letters:DemoHours";
+    public const string DemoMinutesKey = "Letters:DemoMinutes";
     public const int DefaultYear = 2027;
 
     public int Year => int.TryParse(config[YearKey], out var year) && year > 2000 ? year : DefaultYear;
 
-    /// <summary>The demo clock's length in hours, or null when letters run on the calendar.</summary>
-    public int? DemoHours => int.TryParse(config[DemoHoursKey], out var hours) && hours > 0 ? hours : null;
+    /// <summary>How long a demo letter takes to open, or null when letters run on the calendar.</summary>
+    public TimeSpan? DemoSpan =>
+        int.TryParse(config[DemoMinutesKey], out var minutes) && minutes > 0 ? TimeSpan.FromMinutes(minutes)
+        : int.TryParse(config[DemoHoursKey], out var hours) && hours > 0 ? TimeSpan.FromHours(hours)
+        : null;
 
     public async Task<bool> IsOnAsync(Guid athleteUserId, CancellationToken ct)
     {
