@@ -3,11 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BeyondMovement.Api.Letters;
+using BeyondMovement.Api.Operations;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.SharedKernel;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -361,5 +363,32 @@ public sealed class LetterTests(LetterApiFactory factory) : IClassFixture<Letter
         Assert.False(letters.ContainsKey(untouchedId));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await drafter.GetAsync("/api/v1/letters")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_cleanup_deletes_only_letters_sealed_on_the_demo_clock_and_its_dry_run_changes_nothing()
+    {
+        var (demoId, demo) = await PilotAsync();
+        factory.Set(LetterSettings.DemoMinutesKey, "12");
+        await OkAsync(demo.PutAsJsonAsync("/api/v1/me/letter", new { body = "demo", photoKeys = new[] { await UploadPhotoAsync(demo) } }));
+        await OkAsync(demo.PostAsync("/api/v1/me/letter/seal", null));
+
+        var (realId, real) = await PilotAsync();
+        await OkAsync(real.PutAsJsonAsync("/api/v1/me/letter", new { body = "real" }));
+        await OkAsync(real.PostAsync("/api/v1/me/letter/seal", null));
+
+        async Task<bool> HasLetterAsync(Guid userId)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.Letters.AnyAsync(x => x.AthleteUserId == userId);
+        }
+
+        Assert.Equal(0, await OperatorCommands.RunAsync(OperatorCommands.DeleteDemoLettersDryRun, factory.Services));
+        Assert.True(await HasLetterAsync(demoId));
+
+        Assert.Equal(0, await OperatorCommands.RunAsync(OperatorCommands.DeleteDemoLetters, factory.Services));
+        Assert.False(await HasLetterAsync(demoId));
+        Assert.True(await HasLetterAsync(realId));
     }
 }

@@ -47,10 +47,17 @@ public static class OperatorCommands
     /// <summary>Prints the full email of named accounts. Read-only; see <see cref="CoachTools"/>.</summary>
     public const string LookupAccounts = "lookup-accounts";
 
+    /// <summary>Lists the letters sealed on the demo clock. Changes nothing.</summary>
+    public const string DeleteDemoLettersDryRun = "delete-demo-letters-dry-run";
+
+    /// <summary>Deletes letters sealed on the demo clock, and their photos; see <see cref="DemoLetterCleanup"/>.</summary>
+    public const string DeleteDemoLetters = "delete-demo-letters";
+
     /// <summary>The command named by <paramref name="args"/>, or null when the API should start.</summary>
     public static string? Find(string[] args) =>
         args is [var only] && only is Migrate or SeedAdmin or VapidKeys or ResetTestDataDryRun or ResetTestData
                 or ImportHistoryDryRun or ImportHistory or SetOpeningBalance or LookupAccounts
+                or DeleteDemoLettersDryRun or DeleteDemoLetters
             ? only
             : null;
 
@@ -72,6 +79,8 @@ public static class OperatorCommands
                 ImportHistory => await HistoryImport.RunAsync(services, logger, apply: true, ct),
                 SetOpeningBalance => await CoachTools.SetOpeningBalanceAsync(services, logger, ct),
                 LookupAccounts => await CoachTools.LookupAccountsAsync(services, ct),
+                DeleteDemoLettersDryRun => await DemoLetterCleanup.RunAsync(services, logger, apply: false, ct),
+                DeleteDemoLetters => await DemoLetterCleanup.RunAsync(services, logger, apply: true, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unknown command."),
             };
         }
