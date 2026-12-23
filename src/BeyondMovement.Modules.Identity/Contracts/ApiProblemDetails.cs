@@ -145,6 +145,24 @@ public static class ApiErrorCodes
     /// <summary>Points are being tried by a few athletes first, and this athlete is not one of them yet.</summary>
     public const string PointsNotAvailable = "POINTS_NOT_AVAILABLE";
 
+    /// <summary>The letter feature is being tried by a few athletes first, and this athlete is not one of them.</summary>
+    public const string LetterNotAvailable = "LETTER_NOT_AVAILABLE";
+
+    /// <summary>The athlete has not started a letter, or (for the coach) this athlete has none.</summary>
+    public const string LetterNotFound = "LETTER_NOT_FOUND";
+
+    /// <summary>The letter is sealed, so it can no longer be changed.</summary>
+    public const string LetterSealed = "LETTER_SEALED";
+
+    /// <summary>The time for writing and sealing this year's letter has passed.</summary>
+    public const string LetterWindowClosed = "LETTER_WINDOW_CLOSED";
+
+    /// <summary>A letter with no text and no photo cannot be sealed.</summary>
+    public const string LetterEmpty = "LETTER_EMPTY";
+
+    /// <summary>A letter photo was not uploaded here, or is not a valid image.</summary>
+    public const string LetterPhotoInvalid = "LETTER_PHOTO_INVALID";
+
     public static readonly string[] All =
     [
         ValidationFailed, InvalidCredentials, AccountLocked, AccountPaused, BookingPaused, InvalidToken,
@@ -154,6 +172,7 @@ public static class ApiErrorCodes
         ProfileAlreadyCompleted, TooManyRequests, AthleteNotFound, TimeZoneInvalid, QuoteNotFound, ReportEmailFailed,
         AnnouncementNotFound, ParentNotAllowed, AthleteRequired, ParentNotFound, EmailNotAParent,
         FollowUpRequestNotFound, FollowUpRequestNotPending, FollowUpTooSoon, FollowUpMonthTaken, ParentOnly,
-        ShopItemNotFound, ShopImageInvalid, PointsNotAvailable
+        ShopItemNotFound, ShopImageInvalid, PointsNotAvailable,
+        LetterNotAvailable, LetterNotFound, LetterSealed, LetterWindowClosed, LetterEmpty, LetterPhotoInvalid
     ];
 }

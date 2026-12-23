@@ -23,6 +23,11 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
                 "(\"ConsumedSessionCount\" = 0 AND \"ConsumedPackagePosition\" IS NULL) OR " +
                 "(\"ConsumedSessionCount\" = 1 AND \"ConsumedPackagePosition\" > 0)");
 
+            // An owed deduction is a resolved session that has taken nothing yet, from no package.
+            t.HasCheckConstraint("CK_Sessions_DeductionPending",
+                "NOT \"DeductionPending\" OR (\"ConsumedSessionCount\" = 0 AND \"PackageId\" IS NULL " +
+                "AND \"Status\" IN ('Attended', 'NoShow'))");
+
             // BR-07. The Admin's deduction choice belongs to observations and only to them, so
             // the column is non-null exactly when the session is one. Stated here because the
             // generated schema cannot express "required for this delivery type"; the database
@@ -50,6 +55,11 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
         b.Property(x => x.ConsumedSessionCount).IsRequired();
         b.Property(x => x.Version).IsRowVersion();
         b.Property(x => x.Imported).HasDefaultValue(false);
+        b.Property(x => x.DeductionPending).HasDefaultValue(false);
+        // One owed session per athlete: the one booking allowed before a package is paid.
+        b.HasIndex(x => x.AthleteProfileId).IsUnique()
+            .HasFilter("\"DeductionPending\"")
+            .HasDatabaseName("UX_Sessions_OneDeductionPendingPerAthlete");
         b.HasIndex(x => x.CalendlyEventUri).IsUnique();
         b.HasIndex(x => x.CalendlyInviteeUri).IsUnique();
         b.HasIndex(x => new { x.CoachId, x.ScheduledStartUtc, x.Status });

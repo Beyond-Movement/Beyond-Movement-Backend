@@ -1,4 +1,5 @@
-﻿using BeyondMovement.Api.Endpoints;
+﻿using BeyondMovement.Api.Attendance;
+using BeyondMovement.Api.Endpoints;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Finance;
 using BeyondMovement.Modules.Finance.Contracts;
@@ -284,6 +285,9 @@ public sealed class PurchaseCheckoutService(
         db.PurchasedPackages.Add(package);
 
         var paid = purchase.MarkPaid(package.Id, actorUserId, now);
+        // The session the athlete started with before paying becomes this package's first.
+        var settled = await DeferredDeductions.SettleAsync(db, package, now, ct);
+
         if (paid.IsFailure)
             return Result<MarkPurchasePaidResponse>.Failure(paid.Error!);
 
@@ -308,7 +312,8 @@ public sealed class PurchaseCheckoutService(
             actorUserId is null ? "PackagePurchaseAutoCompleted" : "PackagePurchasePaid",
             actorUserId,
             $"purchase={purchase.Id} package={package.Id} athleteProfile={purchase.AthleteProfileId} " +
-            $"sessions={package.TotalSessions} priceMinor={purchase.PriceMinor}",
+            $"sessions={package.TotalSessions} priceMinor={purchase.PriceMinor}" +
+            (settled.Count > 0 ? $" settledSessions=[{string.Join(',', settled)}]" : string.Empty),
             ct);
 
         await transaction.CommitAsync(ct);
