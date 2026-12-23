@@ -74,6 +74,14 @@ public sealed class Session
 
     public void MarkImported() => Imported = true;
 
+    /// <summary>
+    /// Resolved while the athlete had no package: the session they were allowed to book before
+    /// paying. It was recorded with nothing consumed, and it is owed — the next package the
+    /// athlete gets takes it as its first session (<see cref="SettleDeferredDeduction"/>). At most
+    /// one per athlete, which a unique index holds.
+    /// </summary>
+    public bool DeductionPending { get; private set; }
+
     private Session() { }
 
     public static Session Create(Guid coachId, Guid athleteProfileId, CalendlySessionData data, DateTime nowUtc) => new()
@@ -315,6 +323,31 @@ public sealed class Session
     public void RecordMeetingUrl(string url, DateTime nowUtc)
     {
         MeetingUrl = url;
+        UpdatedAtUtc = nowUtc;
+    }
+
+    /// <summary>
+    /// Marks a just-resolved session that should have taken one from a package but found none, so
+    /// the athlete's next package takes it instead.
+    /// </summary>
+    public void DeferDeduction()
+    {
+        if (Status is not (SessionStatus.Attended or SessionStatus.NoShow) || ConsumedSessionCount != 0 || PackageId is not null)
+            throw new InvalidOperationException("Only a resolved session that consumed nothing can owe a deduction.");
+        DeductionPending = true;
+    }
+
+    /// <summary>
+    /// The athlete's new package has paid what this session owed: it now records consuming one,
+    /// at <paramref name="consumedPackagePosition"/> in that package.
+    /// </summary>
+    public void SettleDeferredDeduction(Guid packageId, int consumedPackagePosition, DateTime nowUtc)
+    {
+        if (!DeductionPending)
+            throw new InvalidOperationException("This session owes no deduction.");
+        DeductionPending = false;
+        ConsumedSessionCount = 1;
+        AttachToPackage(packageId, consumedPackagePosition);
         UpdatedAtUtc = nowUtc;
     }
 

@@ -96,6 +96,7 @@ public sealed class AttendanceService(
         // non-deducting observation and a non-deducting no-show are recorded for an athlete who has no
         // package at all, which is a real situation and not an error.
         PurchasedPackage? package = null;
+        var deferred = false;
 
         if (consumed > 0)
         {
@@ -104,7 +105,17 @@ public sealed class AttendanceService(
                 && x.Status == PurchasedPackageStatus.Active, ct);
 
             if (package is null)
-                return Result<AttendanceResponse>.Failure(AttendanceErrors.ActivePackageNotFound);
+            {
+                // The one session an athlete may book before paying can be marked too: it is
+                // recorded now and taken from their next package (DeferredDeductions). A second
+                // one still needs a package, exactly as a second booking does.
+                if (await db.Sessions.AnyAsync(x =>
+                        x.AthleteProfileId == session.AthleteProfileId && x.DeductionPending, ct))
+                    return Result<AttendanceResponse>.Failure(AttendanceErrors.ActivePackageNotFound);
+
+                deferred = true;
+                consumed = 0;
+            }
         }
 
         // One transaction over both writes. Either the session records that it consumed a
@@ -116,6 +127,9 @@ public sealed class AttendanceService(
 
         if (resolved.IsFailure)
             return Result<AttendanceResponse>.Failure(resolved.Error!);
+
+        if (deferred)
+            session.DeferDeduction();
 
         if (package is not null)
         {
@@ -156,6 +170,7 @@ public sealed class AttendanceService(
             // it happened.
             await audit.WriteAsync($"Session{sessionOutcome}", actorUserId,
                 $"session={session.Id} athleteProfile={session.AthleteProfileId} consumed={consumed}" +
+                (deferred ? " deductionPending=true" : string.Empty) +
                 (package is null ? string.Empty : $" package={package.Id} remaining={package.RemainingSessions}"), ct);
 
             await transaction.CommitAsync(ct);
@@ -164,6 +179,13 @@ public sealed class AttendanceService(
         {
             await transaction.RollbackAsync(ct);
             return Result<AttendanceResponse>.Failure(AttendanceErrors.ConcurrencyConflict);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException?.Message.Contains(
+            "UX_Sessions_OneDeductionPendingPerAthlete", StringComparison.Ordinal) == true)
+        {
+            // Two of the athlete's sessions marked at the same instant with no package: one wins.
+            await transaction.RollbackAsync(ct);
+            return Result<AttendanceResponse>.Failure(AttendanceErrors.ActivePackageNotFound);
         }
 
         if (earned.Count > 0) await pointsNotifications.EarnedAsync(earned, ct);
