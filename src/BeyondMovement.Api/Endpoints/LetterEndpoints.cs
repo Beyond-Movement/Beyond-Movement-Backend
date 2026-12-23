@@ -77,6 +77,19 @@ public sealed record CoachLetterResponse(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc);
 
+/// <summary>One letter in the coach's list. The text is not included: open it by athlete.</summary>
+public sealed record CoachLetterListItem(
+    Guid AthleteUserId,
+    string? AthleteName,
+    LetterState State,
+    int PhotoCount,
+    DateTime? SealedAtUtc,
+    DateTime? OpensAtUtc,
+    DateTime UpdatedAtUtc);
+
+/// <summary>Every letter started for <c>year</c>, sealed ones first, then by athlete name.</summary>
+public sealed record CoachLettersResponse(int Year, IReadOnlyList<CoachLetterListItem> Letters);
+
 public sealed class SaveLetterRequestValidator : AbstractValidator<SaveLetterRequest>
 {
     public SaveLetterRequestValidator()
@@ -131,7 +144,7 @@ public static class LetterEndpoints
                 "is the one number the logo, month name and dots come from, worked out on the " +
                 "server in Cairo time; monthsLeft is 12 minus it. firstOpen is true the first time " +
                 "an Open letter is fetched before POST /me/letter/opened. demo is true while the " +
-                "demo clock is on, when a letter opens hours after sealing rather than on 31 Dec.")
+                "demo clock is on, when a letter opens minutes or hours after sealing rather than on 31 Dec.")
             .Produces<MyLetterResponse>();
 
         me.MapPut(string.Empty, Save)
@@ -202,6 +215,17 @@ public static class LetterEndpoints
                 "user id. 404 LETTER_NOT_FOUND when they have not started one for this year.")
             .Produces<CoachLetterResponse>()
             .Produces<ApiProblemDetails>(StatusCodes.Status404NotFound, ProblemJson);
+
+        app.MapGet("/api/v1/letters", ListForCoach)
+            .WithTags("Letters")
+            .RequireAuthorization("AdminOnly")
+            .WithName("ListLetters")
+            .WithSummary("Every athlete's letter for this year, for the coach.")
+            .WithDescription(
+                "One row per letter that has been started (drafts included), without the text. " +
+                "Open one with GET /athletes/{athleteUserId}/letter. Sealed and open letters come " +
+                "first, then drafts, each by athlete name.")
+            .Produces<CoachLettersResponse>();
 
         return app;
     }
@@ -315,8 +339,8 @@ public static class LetterEndpoints
             if (now >= LetterCalendar.WriteDeadlineUtc(settings.Year)) return WindowClosed.ToProblem(http);
             if (letter.IsEmpty) return Empty.ToProblem(http);
 
-            var demo = settings.DemoHours;
-            var opensAt = demo is { } hours ? now.AddHours(hours) : LetterCalendar.OpensAtUtc(settings.Year);
+            var demo = settings.DemoSpan;
+            var opensAt = demo is { } span ? now + span : LetterCalendar.OpensAtUtc(settings.Year);
             letter.Seal(opensAt, demo is not null, now);
 
             try
@@ -368,7 +392,7 @@ public static class LetterEndpoints
         ClaimsPrincipal principal, HttpContext http, CancellationToken ct)
     {
         if (!principal.TryGetIdentity(out var userId, out _)) return Results.Unauthorized();
-        if (settings.DemoHours is null || !await settings.IsOnAsync(userId, ct)) return NotAvailable.ToProblem(http);
+        if (settings.DemoSpan is null || !await settings.IsOnAsync(userId, ct)) return NotAvailable.ToProblem(http);
 
         var letter = await FindAsync(db, userId, settings.Year, track: true, ct);
         if (letter is null) return NotFound.ToProblem(http);
@@ -406,6 +430,29 @@ public static class LetterEndpoints
             letter.AthleteUserId, letter.Year, StateOf(letter, settings.Year, now), letter.Body,
             await PhotosAsync(letter.PhotoKeys, storage, options.Value), letter.SealedAtUtc, letter.OpensAtUtc,
             letter.CreatedAtUtc, letter.UpdatedAtUtc));
+    }
+
+    private static async Task<IResult> ListForCoach(
+        LetterSettings settings, AppDbContext db, IClock clock, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
+
+        var year = settings.Year;
+        var rows = await db.Letters.AsNoTracking()
+            .Where(x => x.CoachId == coachId && x.Year == year)
+            .Join(db.Users.AsNoTracking(), l => l.AthleteUserId, u => u.Id, (l, u) => new { Letter = l, u.FullName })
+            .ToListAsync(ct);
+
+        var now = clock.UtcNow;
+        var letters = rows
+            .Select(x => new CoachLetterListItem(
+                x.Letter.AthleteUserId, x.FullName, StateOf(x.Letter, year, now), x.Letter.PhotoKeys.Count,
+                x.Letter.SealedAtUtc, x.Letter.OpensAtUtc, x.Letter.UpdatedAtUtc))
+            .OrderBy(x => x.SealedAtUtc is null)
+            .ThenBy(x => x.AthleteName ?? "\uffff", StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return Results.Ok(new CoachLettersResponse(year, letters));
     }
 
     // ---------------------------------------------------------------- shared
@@ -447,7 +494,7 @@ public static class LetterEndpoints
             filled,
             state == LetterState.Open ? 0 : LetterCalendar.Months - filled,
             state == LetterState.Open && letter!.FirstOpenedAtUtc is null,
-            settings.DemoHours is not null || letter?.DemoClock == true,
+            settings.DemoSpan is not null || letter?.DemoClock == true,
             letter?.UpdatedAtUtc);
     }
 

@@ -80,6 +80,7 @@ public sealed class LetterTests(LetterApiFactory factory) : IClassFixture<Letter
         factory.Set(LetterSettings.PilotEmailsKey, email);
         factory.Set(LetterSettings.OpenToAllKey, null);
         factory.Set(LetterSettings.DemoHoursKey, demoHours?.ToString());
+        factory.Set(LetterSettings.DemoMinutesKey, null);
         factory.Clock.UtcNow = December2026;
         return (userId, await SignInAsync(email));
     }
@@ -242,6 +243,31 @@ public sealed class LetterTests(LetterApiFactory factory) : IClassFixture<Letter
     }
 
     [Fact]
+    public async Task On_the_minute_demo_clock_a_letter_opens_twelve_minutes_after_sealing_even_with_hours_set()
+    {
+        var (_, athlete) = await PilotAsync(demoHours: 12);
+        factory.Set(LetterSettings.DemoMinutesKey, "12");
+        var sealedAt = December2026;
+
+        await OkAsync(athlete.PutAsJsonAsync("/api/v1/me/letter", new { body = "Dear 2027 me," }));
+        var sealedLetter = await OkAsync(athlete.PostAsync("/api/v1/me/letter/seal", null));
+        Assert.True(sealedLetter.GetProperty("demo").GetBoolean());
+        Assert.Equal(sealedAt.AddMinutes(12), sealedLetter.GetProperty("opensAtUtc").GetDateTime().ToUniversalTime());
+
+        // One "month" a minute.
+        factory.Clock.UtcNow = sealedAt.AddMinutes(3).AddSeconds(10);
+        Assert.Equal(3, (await MineAsync(athlete)).GetProperty("filledMonths").GetInt32());
+
+        factory.Clock.UtcNow = sealedAt.AddMinutes(12);
+        Assert.Equal("Open", (await MineAsync(athlete)).GetProperty("state").GetString());
+
+        // The minute clock alone also allows starting over.
+        factory.Set(LetterSettings.DemoHoursKey, null);
+        Assert.Equal(HttpStatusCode.NoContent, (await athlete.DeleteAsync("/api/v1/me/letter")).StatusCode);
+        factory.Set(LetterSettings.DemoMinutesKey, null);
+    }
+
+    [Fact]
     public async Task An_empty_letter_cannot_be_sealed_and_photos_must_be_uploaded_here()
     {
         var (_, athlete) = await PilotAsync();
@@ -304,5 +330,36 @@ public sealed class LetterTests(LetterApiFactory factory) : IClassFixture<Letter
         Assert.Equal("ATHLETE_NOT_FOUND", await ErrorCodeAsync(await admin.GetAsync($"/api/v1/athletes/{Guid.NewGuid()}/letter")));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await athlete.GetAsync($"/api/v1/athletes/{athleteId}/letter")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_coach_sees_every_letter_in_one_list_with_who_wrote_it_and_where_it_stands()
+    {
+        var (sealedId, sealer) = await PilotAsync();
+        await OkAsync(sealer.PutAsJsonAsync("/api/v1/me/letter", new { body = "Dear 2027 me", photoKeys = new[] { await UploadPhotoAsync(sealer) } }));
+        await OkAsync(sealer.PostAsync("/api/v1/me/letter/seal", null));
+
+        var (draftId, drafter) = await PilotAsync();
+        await OkAsync(drafter.PutAsJsonAsync("/api/v1/me/letter", new { body = "Still thinking" }));
+
+        var (untouchedId, _) = await PilotAsync();
+        var admin = await SignInAsync(ApiFactory.AdminEmail, ApiFactory.AdminPassword);
+
+        var list = await OkAsync(admin.GetAsync("/api/v1/letters"));
+        Assert.Equal(2027, list.GetProperty("year").GetInt32());
+        var letters = list.GetProperty("letters").EnumerateArray()
+            .ToDictionary(x => x.GetProperty("athleteUserId").GetGuid());
+
+        var sealedRow = letters[sealedId];
+        Assert.Equal("Sealed", sealedRow.GetProperty("state").GetString());
+        Assert.StartsWith("Letter ", sealedRow.GetProperty("athleteName").GetString());
+        Assert.Equal(1, sealedRow.GetProperty("photoCount").GetInt32());
+        Assert.NotEqual(JsonValueKind.Null, sealedRow.GetProperty("sealedAtUtc").ValueKind);
+        Assert.False(sealedRow.TryGetProperty("body", out _));
+
+        Assert.Equal("Draft", letters[draftId].GetProperty("state").GetString());
+        Assert.False(letters.ContainsKey(untouchedId));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await drafter.GetAsync("/api/v1/letters")).StatusCode);
     }
 }
