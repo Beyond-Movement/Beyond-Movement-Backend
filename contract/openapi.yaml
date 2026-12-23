@@ -2257,6 +2257,231 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/me/letter:
+    get:
+      tags:
+      - Letters
+      summary: The athlete's letter to their future self, and where its countdown
+        stands.
+      description: 'Always 200. enabled false means the feature is not on for this
+        athlete, and the app shows no entry point. state is NotStarted, Draft, Sealed,
+        Open or Closed (the writing window passed with nothing sealed). body and photos
+        are only sent for a Draft or once Open: while Sealed the athlete cannot read
+        it. filledMonths (0-12) is the one number the logo, month name and dots come
+        from, worked out on the server in Cairo time; monthsLeft is 12 minus it. firstOpen
+        is true the first time an Open letter is fetched before POST /me/letter/opened.
+        demo is true while the demo clock is on, when a letter opens hours after sealing
+        rather than on 31 Dec.'
+      operationId: GetMyLetter
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyLetterResponse'
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Letters
+      summary: Save the letter as it is being written.
+      description: Creates the draft on first save and replaces its text and photos
+        after that, so the app can save as the athlete types. photoKeys are keys from
+        POST /me/letter/photo-uploads, already uploaded, at most 5. 409 LETTER_SEALED
+        once sealed, 409 LETTER_WINDOW_CLOSED after the writing deadline, 422 LETTER_PHOTO_INVALID
+        for a photo that was not uploaded here or is not an image.
+      operationId: SaveMyLetter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveLetterRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyLetterResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Letters
+      summary: 'Demo only: throw the letter away to try the journey again.'
+      description: Only while the demo clock is on (demo true); otherwise 404. A real
+        letter can never be deleted.
+      operationId: StartMyLetterOver
+      responses:
+        '204':
+          description: No Content
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/letter/photo-uploads:
+    post:
+      tags:
+      - Letters
+      summary: Get a URL to upload a photo of a handwritten letter.
+      description: PUT the image to uploadUrl with the given headers, then include
+        key in photoKeys on PUT /me/letter. JPEG, PNG or WebP, up to maxSizeBytes.
+      operationId: RequestLetterPhotoUpload
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestLetterPhotoUploadRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LetterPhotoUploadResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/letter/seal:
+    post:
+      tags:
+      - Letters
+      summary: Seal the letter until it opens.
+      description: Seals what was last saved. Call it when the athlete taps Seal,
+        before the animation, so a dropped connection cannot lose it. Sealing a sealed
+        letter answers 200 with it unchanged. 422 LETTER_EMPTY with no text and no
+        photo, 404 LETTER_NOT_FOUND before anything was saved, 409 LETTER_WINDOW_CLOSED
+        after the deadline. The response no longer carries the body.
+      operationId: SealMyLetter
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyLetterResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '422':
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/me/letter/opened:
+    post:
+      tags:
+      - Letters
+      summary: Record that the athlete has seen their letter open.
+      description: After this, firstOpen is false, so the celebration plays once.
+        Does nothing for a letter that has not opened.
+      operationId: MarkMyLetterOpened
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyLetterResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/athletes/{athleteId}/letter:
+    get:
+      tags:
+      - Letters
+      summary: Read an athlete's letter, sealed or not.
+      description: The coach can read every letter in full at any time. athleteId
+        is the athlete's user id. 404 LETTER_NOT_FOUND when they have not started
+        one for this year.
+      operationId: GetAthleteLetter
+      parameters:
+      - name: athleteId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoachLetterResponse'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/announcements:
     get:
       tags:
@@ -7979,6 +8204,12 @@ components:
           - INVITATION_REQUIRED
           - INVITATION_REVOKED
           - INVITATION_USED
+          - LETTER_EMPTY
+          - LETTER_NOT_AVAILABLE
+          - LETTER_NOT_FOUND
+          - LETTER_PHOTO_INVALID
+          - LETTER_SEALED
+          - LETTER_WINDOW_CLOSED
           - LOCATION_INVALID
           - LOCATION_REQUIRED
           - NO_SESSIONS_REMAINING
@@ -8799,6 +9030,49 @@ components:
         maxSizeBytes:
           type: integer
           format: int64
+    CoachLetterResponse:
+      required:
+      - athleteUserId
+      - year
+      - state
+      - body
+      - photos
+      - sealedAtUtc
+      - opensAtUtc
+      - createdAtUtc
+      - updatedAtUtc
+      type: object
+      properties:
+        athleteUserId:
+          type: string
+          format: uuid
+        year:
+          type: integer
+          format: int32
+        state:
+          $ref: '#/components/schemas/LetterState'
+        body:
+          type: string
+        photos:
+          type: array
+          items:
+            $ref: '#/components/schemas/LetterPhotoResponse'
+        sealedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        opensAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
     CompleteProfileRequest:
       required:
       - fullName
@@ -9389,6 +9663,52 @@ components:
       - Redeemed
       - Revoked
       type: string
+    LetterPhotoResponse:
+      required:
+      - key
+      - url
+      type: object
+      properties:
+        key:
+          type: string
+        url:
+          type:
+          - 'null'
+          - string
+    LetterPhotoUploadResponse:
+      required:
+      - key
+      - uploadUrl
+      - method
+      - headers
+      - expiresAtUtc
+      - maxSizeBytes
+      type: object
+      properties:
+        key:
+          type: string
+        uploadUrl:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAtUtc:
+          type: string
+          format: date-time
+        maxSizeBytes:
+          type: integer
+          format: int64
+    LetterState:
+      enum:
+      - NotStarted
+      - Draft
+      - Sealed
+      - Open
+      - Closed
+      type: string
     LoginRequest:
       required:
       - email
@@ -9475,6 +9795,69 @@ components:
           type: string
         month:
           type: string
+    MyLetterResponse:
+      required:
+      - enabled
+      - year
+      - state
+      - canWrite
+      - writeDeadlineUtc
+      - body
+      - photos
+      - sealedAtUtc
+      - opensAtUtc
+      - filledMonths
+      - monthsLeft
+      - firstOpen
+      - demo
+      - updatedAtUtc
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        year:
+          type: integer
+          format: int32
+        state:
+          $ref: '#/components/schemas/LetterState'
+        canWrite:
+          type: boolean
+        writeDeadlineUtc:
+          type: string
+          format: date-time
+        body:
+          type:
+          - 'null'
+          - string
+        photos:
+          type: array
+          items:
+            $ref: '#/components/schemas/LetterPhotoResponse'
+        sealedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        opensAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
+        filledMonths:
+          type: integer
+          format: int32
+        monthsLeft:
+          type: integer
+          format: int32
+        firstOpen:
+          type: boolean
+        demo:
+          type: boolean
+        updatedAtUtc:
+          type:
+          - 'null'
+          - string
+          format: date-time
     MyPointsResponse:
       required:
       - balance
@@ -10584,6 +10967,19 @@ components:
         sizeBytes:
           type: integer
           format: int64
+    RequestLetterPhotoUploadRequest:
+      required:
+      - contentType
+      - sizeBytes
+      type: object
+      properties:
+        contentType:
+          type:
+          - 'null'
+          - string
+        sizeBytes:
+          type: integer
+          format: int64
     RequestSessionNoteAttachmentUploadRequest:
       required:
       - contentType
@@ -10677,6 +11073,22 @@ components:
           type:
           - 'null'
           - string
+    SaveLetterRequest:
+      required:
+      - body
+      - photoKeys
+      type: object
+      properties:
+        body:
+          type:
+          - 'null'
+          - string
+        photoKeys:
+          type:
+          - 'null'
+          - array
+          items:
+            type: string
     SaveObservationRequestRequest:
       required:
       - requestedStartUtc
@@ -11454,6 +11866,7 @@ tags:
 - name: Notifications
 - name: Invitations
 - name: Athletes
+- name: Letters
 - name: Parents
 - name: Follow-up calls
 - name: Package options

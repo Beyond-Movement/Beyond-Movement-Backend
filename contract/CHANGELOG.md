@@ -7,6 +7,40 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-23: "Letter to my 2027 self"
+
+**Additive.** New endpoints only; nothing existing changes. Off for everyone until the server
+enables it (a pilot list of athletes, or everyone).
+
+Athlete (`AthleteOnly`; parents are refused):
+- `GET /me/letter` → `MyLetterResponse`, always 200. `enabled: false` means show nothing.
+  - `state`: `NotStarted | Draft | Sealed | Open | Closed` (`Closed`: the writing window passed
+    with nothing sealed; show nothing).
+  - `body` and `photos` come back only for a `Draft` or once `Open`. While `Sealed` they are null/empty.
+  - `filledMonths` (0-12) is the one number behind the logo fill, the month name, the dots and the
+    counter; `monthsLeft` = 12 − it (0 all of December, when it is full but locked until the 31st).
+  - `firstOpen`: true the first time an `Open` letter is fetched, until `POST /me/letter/opened`.
+  - `demo`: the demo clock is on (a letter opens `Letters__DemoHours` after sealing, one "month"
+    per hour for 12 hours).
+- `PUT /me/letter` `{ body, photoKeys }`: saves the draft (creates it on first save). 409
+  `LETTER_SEALED`, 409 `LETTER_WINDOW_CLOSED` (after 31 Mar of the year, Cairo), 422
+  `LETTER_PHOTO_INVALID`, 404 `LETTER_NOT_AVAILABLE`. At most 5 photos, 20,000 characters.
+- `POST /me/letter/photo-uploads` `{ contentType, sizeBytes }` → `{ key, uploadUrl, method,
+  headers, expiresAtUtc, maxSizeBytes }`, like the shop item pictures.
+- `POST /me/letter/seal`: seals the saved draft; repeating it is a no-op 200. 422 `LETTER_EMPTY`,
+  404 `LETTER_NOT_FOUND`. It opens at 00:00 Cairo on 31 Dec (or after the demo hours).
+- `POST /me/letter/opened`: records that the celebration played.
+- `DELETE /me/letter`: demo only (404 otherwise), to try the journey again.
+
+Coach (`AdminOnly`):
+- `GET /athletes/{athleteId}/letter` → `CoachLetterResponse` with the full text and photos at
+  any time, sealed or not. 404 `LETTER_NOT_FOUND` when the athlete has none.
+
+New error codes: `LETTER_NOT_AVAILABLE`, `LETTER_NOT_FOUND`, `LETTER_SEALED`,
+`LETTER_WINDOW_CLOSED`, `LETTER_EMPTY`, `LETTER_PHOTO_INVALID`.
+
+---
+
 ## 2026-12-20: the coach can hear about Beyond Movement Today responses
 
 **Additive.** A fourth notification switch, for the coach.
