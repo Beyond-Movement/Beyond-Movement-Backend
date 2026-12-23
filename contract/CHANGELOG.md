@@ -38,6 +38,21 @@ Coach (`AdminOnly`):
 
 New error codes: `LETTER_NOT_AVAILABLE`, `LETTER_NOT_FOUND`, `LETTER_SEALED`,
 `LETTER_WINDOW_CLOSED`, `LETTER_EMPTY`, `LETTER_PHOTO_INVALID`.
+## 2026-12-23: the session booked before paying can be marked attended
+
+**Behaviour only; no shape changes.** An athlete may book one session before their package is
+paid, and now the coach can mark that session too.
+
+- `POST /sessions/{id}/attend` for a session that would deduct, from an athlete with **no
+  active package**, now answers **200** instead of 409. The session is Attended (or a deducting
+  NoShow), with `consumedSessionCount` 0 and `package` and `progress` null. It is owed.
+- The athlete's next package takes it as its **first** session the moment the package is
+  created (`POST /purchases/{id}/mark-paid` or `POST /athletes/{id}/packages`): the new
+  package comes back with `usedSessions` 1, and the session then shows under it as session 1.
+- Only one session can be owed at a time. Marking a second one before a package exists is
+  still **409 `ACTIVE_PACKAGE_NOT_FOUND`**, matching the one-booking rule.
+- The app should enable Mark as Attended on a session whose athlete has no package, and let
+  the server answer the 409 for a second one.
 
 ---
 

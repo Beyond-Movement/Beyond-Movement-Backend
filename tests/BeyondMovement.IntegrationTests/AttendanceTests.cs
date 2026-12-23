@@ -489,37 +489,104 @@ public sealed class AttendanceTests(AthleteApiFactory factory) : IClassFixture<A
         Assert.Equal("VALIDATION_FAILED", attendedProblem.GetProperty("errorCode").GetString());
     }
 
+    /// <summary>A fresh athlete who has never had a package, so nothing another test did leaks in.</summary>
+    private async Task<(Guid UserId, Guid ProfileId, string Email)> NewAthleteAsync(string name)
+    {
+        var email = $"{Guid.NewGuid():N}@nopackage.test";
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var userId = await AthleteApiFactory.AddAthleteAsync(db, scope.ServiceProvider, email, name,
+            "Tennis", new DateOnly(2010, 1, 1));
+        return (userId, await ProfileIdAsync(email), email);
+    }
+
+    private async Task<(bool Pending, int Consumed, Guid? PackageId, int? Position)> DeductionAsync(Guid sessionId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = await db.Sessions.AsNoTracking().SingleAsync(x => x.Id == sessionId);
+        return (session.DeductionPending, session.ConsumedSessionCount, session.PackageId, session.ConsumedPackagePosition);
+    }
+
     [Fact]
-    public async Task A_session_that_would_deduct_is_refused_when_the_athlete_has_no_package()
+    public async Task The_one_session_before_a_package_is_marked_and_the_next_package_takes_it()
     {
         var admin = await AdminClientAsync();
+        var (athleteUserId, profileId, _) = await NewAthleteAsync("Fay Firstsession");
 
-        // foreign@nowhere.test belongs to another coach, so use an athlete of this coach who has
-        // deliberately never bought anything.
-        var profileId = await ProfileIdAsync("alex@nowhere.test");
-        var athlete = await AthleteUserIdAsync(admin, "alex@nowhere.test");
+        // The session an athlete may book before paying can be marked attended. Nothing is taken
+        // yet, because there is nothing to take it from: it is owed.
+        var firstId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true,
+            startUtc: new DateTime(2026, 3, 2, 9, 0, 0, DateTimeKind.Utc));
+        var first = await admin.PostAsJsonAsync($"/api/v1/sessions/{firstId}/attend", new { outcome = "Attended" });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstBody = await first.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Attended", firstBody.GetProperty("session").GetProperty("status").GetString());
+        Assert.Equal(0, firstBody.GetProperty("consumedSessionCount").GetInt32());
+        Assert.Equal(JsonValueKind.Null, firstBody.GetProperty("package").ValueKind);
+        Assert.Equal((true, 0, (Guid?)null, (int?)null), await DeductionAsync(firstId));
 
-        // Close whatever this athlete holds, so the deduction has nowhere to go.
-        await CloseActivePackageAsync(admin, athlete);
-
-        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
-
-        var response = await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" });
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        // A second one still needs a package, as a second booking does.
+        var secondId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true,
+            startUtc: new DateTime(2026, 3, 9, 9, 0, 0, DateTimeKind.Utc));
+        var second = await admin.PostAsJsonAsync($"/api/v1/sessions/{secondId}/attend", new { outcome = "Attended" });
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        var problem = await second.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("ACTIVE_PACKAGE_NOT_FOUND", problem.GetProperty("errorCode").GetString());
 
-        // A no-show with an explicit non-deduction does not require a package at all.
-        var noShowSessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
+        // A no-show that takes nothing never needed a package.
+        var noShowId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true,
+            startUtc: new DateTime(2026, 3, 10, 9, 0, 0, DateTimeKind.Utc));
         var noShow = await admin.PostAsJsonAsync(
-            $"/api/v1/sessions/{noShowSessionId}/attend",
-            new { outcome = "NoShow", deductSession = false });
-
+            $"/api/v1/sessions/{noShowId}/attend", new { outcome = "NoShow", deductSession = false });
         Assert.Equal(HttpStatusCode.OK, noShow.StatusCode);
-        var noShowBody = await noShow.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(0, noShowBody.GetProperty("consumedSessionCount").GetInt32());
-        Assert.Equal(JsonValueKind.Null, noShowBody.GetProperty("package").ValueKind);
+        Assert.Equal((false, 0, (Guid?)null, (int?)null), await DeductionAsync(noShowId));
+
+        // The package the coach then records starts with that session as its first.
+        var packageId = await PurchaseAsync(admin, athleteUserId, $"First session pack {Guid.NewGuid():N}", sessions: 4);
+        var package = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/athletes/{athleteUserId}/packages/active");
+        Assert.Equal(packageId, package.GetProperty("id").GetGuid());
+        Assert.Equal(1, package.GetProperty("usedSessions").GetInt32());
+        Assert.Equal(3, package.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal((false, 1, (Guid?)packageId, (int?)1), await DeductionAsync(firstId));
+
+        // And the session that was waiting now takes the second, once.
+        var nowSecond = await admin.PostAsJsonAsync($"/api/v1/sessions/{secondId}/attend", new { outcome = "Attended" });
+        Assert.Equal(HttpStatusCode.OK, nowSecond.StatusCode);
+        var nowSecondBody = await nowSecond.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, nowSecondBody.GetProperty("package").GetProperty("usedSessions").GetInt32());
+        Assert.Equal((false, 1, (Guid?)packageId, (int?)2), await DeductionAsync(secondId));
+    }
+
+    [Fact]
+    public async Task Mark_as_paid_takes_the_owed_session_from_the_package_it_creates()
+    {
+        var admin = await AdminClientAsync();
+        var (_, profileId, email) = await NewAthleteAsync("Pia Paidlater");
+
+        var sessionId = await ObservationAsync(admin, profileId, minutes: 90, deductSession: true);
+        (await admin.PostAsJsonAsync($"/api/v1/sessions/{sessionId}/attend", new { outcome = "Attended" }))
+            .EnsureSuccessStatusCode();
+
+        var option = await admin.PostAsJsonAsync("/api/v1/package-options", new
+        {
+            name = $"Paid later pack {Guid.NewGuid():N}", sessions = 4, defaultPriceMinor = 400_000L,
+            features = Features.Open("Weekly video call")
+        });
+        option.EnsureSuccessStatusCode();
+        var optionId = (await option.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var athlete = await AthleteClientAsync(email);
+        var requested = await athlete.PostAsJsonAsync("/api/v1/me/purchases", new { packageOptionId = optionId });
+        Assert.Equal(HttpStatusCode.Created, requested.StatusCode);
+        var purchaseId = (await requested.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var paid = await admin.PostAsync($"/api/v1/purchases/{purchaseId}/mark-paid", null);
+        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        var paidPackage = (await paid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("package");
+        Assert.Equal(1, paidPackage.GetProperty("usedSessions").GetInt32());
+        Assert.Equal(3, paidPackage.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal((false, 1, (Guid?)paidPackage.GetProperty("id").GetGuid(), (int?)1), await DeductionAsync(sessionId));
     }
 
     [Fact]

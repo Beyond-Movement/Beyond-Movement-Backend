@@ -1,4 +1,5 @@
-﻿using BeyondMovement.Api.Endpoints;
+﻿using BeyondMovement.Api.Attendance;
+using BeyondMovement.Api.Endpoints;
 using BeyondMovement.Api.Points;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Modules.Finance.Domain;
@@ -96,6 +97,9 @@ public sealed class PackagePurchaseService(
         db.PurchasedPackages.Add(package);
         db.PackagePurchases.Add(purchase);
 
+        // The session the athlete started with before paying becomes this package's first.
+        var settled = await DeferredDeductions.SettleAsync(db, package, now, ct);
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -105,7 +109,8 @@ public sealed class PackagePurchaseService(
                 $"package={package.Id} purchase={purchase.Id} athleteProfile={athlete.Id} " +
                 $"option={option.Id} sessions={package.TotalSessions} " +
                 $"pricePaidMinor={package.PricePaidMinor} " +
-                $"includedFeatures=[{string.Join(',', package.IncludedFeatures)}]",
+                $"includedFeatures=[{string.Join(',', package.IncludedFeatures)}]" +
+                (settled.Count > 0 ? $" settledSessions=[{string.Join(',', settled)}]" : string.Empty),
                 ct);
             await transaction.CommitAsync(ct);
         }

@@ -2060,6 +2060,11 @@ namespace BeyondMovement.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("DeductionPending")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("DeliveryType")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -2117,6 +2122,11 @@ namespace BeyondMovement.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AthleteProfileId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Sessions_OneDeductionPendingPerAthlete")
+                        .HasFilter("\"DeductionPending\"");
+
                     b.HasIndex("CalendlyEventUri")
                         .IsUnique();
 
@@ -2134,6 +2144,8 @@ namespace BeyondMovement.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_Sessions_Consumed", "\"ConsumedSessionCount\" IN (0, 1)");
 
                             t.HasCheckConstraint("CK_Sessions_ConsumedOnlyWhenResolved", "\"ConsumedSessionCount\" = 0 OR \"Status\" IN ('Attended', 'NoShow')");
+
+                            t.HasCheckConstraint("CK_Sessions_DeductionPending", "NOT \"DeductionPending\" OR (\"ConsumedSessionCount\" = 0 AND \"PackageId\" IS NULL AND \"Status\" IN ('Attended', 'NoShow'))");
 
                             t.HasCheckConstraint("CK_Sessions_Duration", "\"DurationMinutes\" > 0");
 
