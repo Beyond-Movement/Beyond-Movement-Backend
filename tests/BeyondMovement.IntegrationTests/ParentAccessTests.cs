@@ -154,7 +154,8 @@ public sealed class ParentAccessTests(ParentApiFactory factory) : IClassFixture<
         foreach (var path in new[]
                  {
                      "/api/v1/me/notes", "/api/v1/chat/conversation", "/api/v1/chat/conversations",
-                     "/api/v1/athletes/me/profile", "/api/v1/me/quote", "/api/v1/athletes", "/api/v1/follow-up-requests"
+                     "/api/v1/athletes/me/profile", "/api/v1/me/quote", "/api/v1/athletes", "/api/v1/follow-up-requests",
+                     "/api/v1/me/letter"
                  })
         {
             foreach (var withHeader in new[] { false, true })

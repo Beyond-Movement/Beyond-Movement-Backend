@@ -2,6 +2,7 @@ using System.Security.Claims;
 using BeyondMovement.Api.Parents;
 using BeyondMovement.Api.Points;
 using BeyondMovement.Api.Quotes;
+using BeyondMovement.Api.Storage;
 using BeyondMovement.Infrastructure;
 using BeyondMovement.Infrastructure.Storage;
 using BeyondMovement.Modules.Athletes.Domain;
@@ -551,7 +552,7 @@ public static class PointsEndpoints
         if (request.SizeBytes <= 0 || request.SizeBytes > max)
             return ShopImageInvalid($"The picture must be at most {max / (1024 * 1024)} MB.").ToProblem(http);
 
-        var key = $"{ShopItem.ImageKeyPrefix}{Guid.NewGuid():N}.{SessionNoteAttachment.ExtensionFor(contentType!)}";
+        var key = UploadedImages.NewKey(ShopItem.ImageKeyPrefix, contentType!);
         var upload = await storage.PresignUploadAsync(key, contentType!, options.Value.UploadUrlLifetime);
 
         return Results.Ok(new ShopImageUploadResponse(
@@ -569,7 +570,7 @@ public static class PointsEndpoints
         if (!principal.TryGetIdentity(out _, out var coachId)) return Results.Unauthorized();
 
         var imageKey = string.IsNullOrWhiteSpace(request.ImageKey) ? null : request.ImageKey.Trim();
-        if (imageKey is not null && await CheckImageAsync(imageKey, storage, options.Value, ct) is { } problem)
+        if (imageKey is not null && await UploadedImages.CheckAsync(ShopItem.ImageKeyPrefix, imageKey, storage, options.Value, ct) is { } problem)
             return ShopImageInvalid(problem).ToProblem(http);
 
         var item = ShopItem.Create(coachId, request.Name!, request.Description, request.Points, imageKey, clock.UtcNow);
@@ -594,7 +595,7 @@ public static class PointsEndpoints
         var imageKey = string.IsNullOrWhiteSpace(request.ImageKey) ? null : request.ImageKey.Trim();
         var previous = item.ImageKey;
         if (imageKey is not null && imageKey != previous
-            && await CheckImageAsync(imageKey, storage, options.Value, ct) is { } problem)
+            && await UploadedImages.CheckAsync(ShopItem.ImageKeyPrefix, imageKey, storage, options.Value, ct) is { } problem)
             return ShopImageInvalid(problem).ToProblem(http);
 
         item.Update(request.Name!, request.Description, request.Points, imageKey, clock.UtcNow);
@@ -655,25 +656,6 @@ public static class PointsEndpoints
         db.Users.AsNoTracking().AnyAsync(x => x.Id == athleteUserId && x.CoachId == coachId && x.Role == UserRole.Athlete, ct);
 
     /// <returns>Why the picture can't be used, or null when it is fine.</returns>
-    private static async Task<string?> CheckImageAsync(
-        string key, IObjectStorage storage, StorageOptions options, CancellationToken ct)
-    {
-        // Only keys this API hands out: shop-items/{32 hex}.{jpg|png|webp}.
-        var name = key.StartsWith(ShopItem.ImageKeyPrefix, StringComparison.Ordinal) ? key[ShopItem.ImageKeyPrefix.Length..] : null;
-        var parts = name?.Split('.');
-        if (parts is not [var stem, var ext] || stem.Length != 32 || !Guid.TryParseExact(stem, "N", out _)
-            || ext is not ("jpg" or "png" or "webp"))
-            return "That picture was not uploaded here.";
-
-        var info = await storage.GetInfoAsync(key, ct);
-        if (info is null) return "The picture has not been uploaded yet.";
-        if (info.SizeBytes <= 0 || info.SizeBytes > options.MaxImageBytes) return "The picture is empty or too large.";
-
-        var contentType = ext switch { "jpg" => SessionNoteAttachment.JpegContentType, "png" => SessionNoteAttachment.PngContentType, _ => SessionNoteAttachment.WebpContentType };
-        var header = await storage.ReadPrefixAsync(key, SessionNoteAttachment.SignatureLength, ct);
-        return SessionNoteAttachment.SignatureMatches(contentType, header) ? null : "The file is not a valid image.";
-    }
-
     private static async Task RemoveImageAsync(IObjectStorage storage, string key, ILoggerFactory loggers, CancellationToken ct)
     {
         try
