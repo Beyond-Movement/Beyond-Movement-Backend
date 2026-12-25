@@ -61,6 +61,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SchedulingChange> SchedulingChanges => Set<SchedulingChange>();
     public DbSet<CalendlyUnmatchedBooking> CalendlyUnmatchedBookings => Set<CalendlyUnmatchedBooking>();
     public DbSet<CalendlyReconciliationRun> CalendlyReconciliationRuns => Set<CalendlyReconciliationRun>();
+    public DbSet<BookingLink> BookingLinks => Set<BookingLink>();
 
     // Notifications module
     public DbSet<Notification> Notifications => Set<Notification>();

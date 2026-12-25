@@ -54,6 +54,20 @@ public class CalendlyClientCacheTests
     }
 
     [Fact]
+    public async Task After_forgetting_the_event_types_the_next_read_asks_Calendly_again()
+    {
+        var handler = new CountingHandler();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        await Client(handler, cache).GetEventTypeAsync(TypeUri, CancellationToken.None);
+
+        Client(handler, cache).ForgetEventTypes();
+        await Client(handler, cache).GetEventTypeAsync(TypeUri, CancellationToken.None);
+        await Client(handler, cache).GetEventTypeAsync(TypeUri, CancellationToken.None);
+
+        Assert.Equal(2, handler.Calls);
+    }
+
+    [Fact]
     public async Task A_failure_is_not_remembered()
     {
         var handler = new CountingHandler(HttpStatusCode.ServiceUnavailable);

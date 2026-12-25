@@ -4,24 +4,23 @@ using BeyondMovement.Modules.Scheduling.Domain;
 using BeyondMovement.Modules.Scheduling.Persistence;
 using BeyondMovement.SharedKernel;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace BeyondMovement.Modules.Scheduling.Features;
 
 public sealed class SchedulingService(
-    ISchedulingDbContext db, ICalendlyClient calendly, IOptions<CalendlyOptions> options, IClock clock)
+    ISchedulingDbContext db, ICalendlyClient calendly, BookingLinkCatalogue links, IClock clock)
 {
-    private readonly CalendlyOptions _options = options.Value;
 
     public async Task<Result<IReadOnlyList<BookableSessionType>>> GetBookableTypesAsync(CancellationToken ct)
     {
-        if (!_options.Configured) return Result<IReadOnlyList<BookableSessionType>>.Failure(SchedulingErrors.CalendlyUnavailable);
+        if (!links.Configured) return Result<IReadOnlyList<BookableSessionType>>.Failure(SchedulingErrors.CalendlyUnavailable);
         try
         {
             var types = await calendly.GetEventTypesAsync(ct);
+            var known = await links.AllAsync(ct);
             return Result<IReadOnlyList<BookableSessionType>>.Success(types
-                .Select(x => (Type: x, Mapping: _options.FindByUri(x.Uri)))
-                .Where(x => x.Type.Active && x.Mapping is not null)
+                .Select(x => (Type: x, Mapping: known.FirstOrDefault(k => BookingLinkCatalogue.SameUri(k.Uri, x.Uri))))
+                .Where(x => x.Type.Active && x.Mapping is { ShowInApp: true })
                 .Select(x => new BookableSessionType(Id(x.Type.Uri), x.Type.Name, x.Type.DurationMinutes,
                     x.Mapping!.DeliveryType, x.Type.Locations.Select(l => new BookableLocation(l.Kind, l.Location)).ToArray()))
                 .ToArray());
@@ -35,7 +34,7 @@ public sealed class SchedulingService(
     public async Task<Result<IReadOnlyList<AvailableSlot>>> GetAvailabilityAsync(
         string eventTypeId, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
-        var mapping = _options.FindById(eventTypeId);
+        var mapping = await links.FindBookableByIdAsync(eventTypeId, ct);
         if (mapping is null) return Result<IReadOnlyList<AvailableSlot>>.Failure(SchedulingErrors.EventTypeInvalid);
         var now = clock.UtcNow;
         if (fromUtc.Kind != DateTimeKind.Utc || toUtc.Kind != DateTimeKind.Utc || fromUtc >= toUtc || toUtc <= now
@@ -72,7 +71,7 @@ public sealed class SchedulingService(
         BookSessionRequest request, Guid? initiatedByUserId, CancellationToken ct,
         SchedulingActor bookedBy = SchedulingActor.Athlete)
     {
-        var mapping = _options.FindById(request.EventTypeId);
+        var mapping = await links.FindBookableByIdAsync(request.EventTypeId, ct);
         if (mapping is null) return Result<SessionResponse>.Failure(SchedulingErrors.EventTypeInvalid);
         if (request.StartUtc.Kind != DateTimeKind.Utc || request.StartUtc <= clock.UtcNow)
             return Result<SessionResponse>.Failure(SchedulingErrors.SlotUnavailable);
@@ -164,7 +163,7 @@ public sealed class SchedulingService(
     public async Task<SchedulingChangeType> UpsertAsync(Guid coachId, Guid athleteProfileId,
         CalendlyInvitee invitee, CancellationToken ct)
     {
-        var mapping = _options.FindByUri(invitee.EventTypeUri)
+        var mapping = await links.FindByUriAsync(invitee.EventTypeUri, ct)
             ?? throw new UnmatchedCalendlyEventTypeException(invitee.EventTypeUri);
         var delivery = mapping.DeliveryType;
         var data = Map(invitee, delivery);
@@ -265,7 +264,7 @@ public sealed class SchedulingService(
         string idempotencyKey, RescheduleSessionRequest request, Guid initiatedByUserId, SchedulingActor changedBy,
         CancellationToken ct)
     {
-        if (!_options.Configured) return Result<SessionResponse>.Failure(SchedulingErrors.CalendlyUnavailable);
+        if (!links.Configured) return Result<SessionResponse>.Failure(SchedulingErrors.CalendlyUnavailable);
 
         var key = idempotencyKey.Trim();
         var prior = await db.BookingOperations.AsNoTracking().SingleOrDefaultAsync(x =>
@@ -279,7 +278,7 @@ public sealed class SchedulingService(
 
         if (session.Status != SessionStatus.Scheduled || session.CalendlyEventUri is null || session.CalendlyEventTypeUri is null)
             return Result<SessionResponse>.Failure(SchedulingErrors.SessionNotReschedulable);
-        var mapping = _options.FindByUri(session.CalendlyEventTypeUri);
+        var mapping = await links.FindByUriAsync(session.CalendlyEventTypeUri, ct);
         if (mapping is null) return Result<SessionResponse>.Failure(SchedulingErrors.SessionNotReschedulable);
         if (request.StartUtc.Kind != DateTimeKind.Utc || request.StartUtc <= clock.UtcNow
             || request.StartUtc == session.ScheduledStartUtc)

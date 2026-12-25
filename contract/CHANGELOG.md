@@ -7,6 +7,31 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-25: The coach's Booking links
+
+**Additive.** Two new endpoints; nothing existing changes shape.
+
+- `GET /scheduling/links` (`AdminOnly`) → `BookingLinkResponse[]`, every Calendly link active in
+  her Calendly, read fresh on each call: `id` (the Calendly event type id, as `/session-types`
+  uses), `name`, `durationMinutes`, `schedulingUrl`, `locations` (`BookableLocation[]`),
+  `deliveryType` (`Online | FaceToFace` only), `showInApp`, `isNew`. A link she has not set up
+  yet has `isNew: true`, `showInApp: false`, and `deliveryType` guessed from its locations (an
+  address means `FaceToFace`).
+- `PUT /scheduling/links/{id}` (`AdminOnly`) with `UpdateBookingLinkRequest { showInApp,
+  deliveryType }` (both required) → the link as listed. 400 `DELIVERY_TYPE_INVALID` unless
+  `deliveryType` is `Online` or `FaceToFace` and `showInApp` is given; 404 `EVENT_TYPE_INVALID`
+  for a link Calendly does not have; 503 `CALENDLY_UNAVAILABLE`.
+
+Behaviour:
+- `GET /scheduling/session-types` now lists the links she has switched on, plus the links in the
+  server's configuration she has not touched (so nothing changes until she uses the screen).
+- A hidden link is gone from `/session-types` and its availability answers 404, but sessions
+  already booked through it keep syncing and can still be moved.
+- Turning a link on starts a Calendly sync in the background, so bookings already made through it
+  become sessions.
+- `POST /scheduling/refresh` (Sync) now also refreshes the links straight away, instead of within
+  five minutes.
+
 ## 2026-12-23: The coach's list of letters
 
 **Additive.** One new endpoint; nothing existing changes.

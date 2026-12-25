@@ -4827,6 +4827,115 @@ paths:
                 $ref: '#/components/schemas/ApiProblemDetails'
       security:
       - bearerAuth: []
+  /api/v1/scheduling/links:
+    get:
+      tags:
+      - Scheduling
+      summary: Every Calendly link the coach has, and whether athletes can book it
+        in the app.
+      description: 'Admin only: her Booking links screen. Read fresh from Calendly
+        on every call, so a link she has just created or edited in Calendly appears
+        straight away, and the Book screen''s copy is refreshed too. Only links active
+        in Calendly are listed. A link she has not set up yet comes back with isNew
+        true and showInApp false. 503 CALENDLY_UNAVAILABLE when Calendly is not configured
+        or not answering.'
+      operationId: ListBookingLinks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BookingLinkResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
+  /api/v1/scheduling/links/{eventTypeId}:
+    put:
+      tags:
+      - Scheduling
+      summary: Show or hide one Calendly link in the app, and say whether it is online
+        or face-to-face.
+      description: 'eventTypeId is the id from GET /scheduling/links. Athletes and
+        parents see the change on their Book screen at once. Hiding a link only stops
+        new bookings through the app: sessions already booked through it keep syncing
+        and can still be moved. Turning a link on also starts a Calendly sync in the
+        background, so bookings already made through it reach the schedule. Returns
+        the link as GET lists it. 400 DELIVERY_TYPE_INVALID unless deliveryType is
+        Online or FaceToFace and showInApp is given; 404 EVENT_TYPE_INVALID for a
+        link Calendly does not have or has paused; 503 CALENDLY_UNAVAILABLE when Calendly
+        is not answering.'
+      operationId: UpdateBookingLink
+      parameters:
+      - name: eventTypeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookingLinkRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingLinkResponse'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+        '503':
+          description: Service Unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ApiProblemDetails'
+      security:
+      - bearerAuth: []
   /api/v1/athletes/{athleteId}/packages:
     post:
       tags:
@@ -8799,6 +8908,37 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BookableLocation'
+    BookingLinkResponse:
+      required:
+      - id
+      - name
+      - durationMinutes
+      - schedulingUrl
+      - locations
+      - deliveryType
+      - showInApp
+      - isNew
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        durationMinutes:
+          type: integer
+          format: int32
+        schedulingUrl:
+          type: string
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookableLocation'
+        deliveryType:
+          $ref: '#/components/schemas/DeliveryType'
+        showInApp:
+          type: boolean
+        isNew:
+          type: boolean
     BookSessionRequest:
       required:
       - eventTypeId
@@ -11807,6 +11947,20 @@ components:
           type: string
         phone:
           type: string
+    UpdateBookingLinkRequest:
+      required:
+      - showInApp
+      - deliveryType
+      type: object
+      properties:
+        showInApp:
+          type:
+          - 'null'
+          - boolean
+        deliveryType:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/DeliveryType'
     UpdateNotificationPreferencesRequest:
       required:
       - pushEnabled

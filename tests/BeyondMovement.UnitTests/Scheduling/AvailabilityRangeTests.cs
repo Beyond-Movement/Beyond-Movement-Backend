@@ -52,7 +52,7 @@ public class AvailabilityRangeTests
             ApiToken = "token",
             EventTypes = [new CalendlyEventTypeMapping { Uri = TypeUri, DeliveryType = DeliveryType.Online }]
         });
-        return (new SchedulingService(null!, calendly, options, new FixedClock()), calendly);
+        return (new SchedulingService(null!, calendly, BookingLinkCatalogue.Preloaded(options.Value), new FixedClock()), calendly);
     }
 
     [Theory]
