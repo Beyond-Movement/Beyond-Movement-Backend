@@ -14,5 +14,6 @@ public interface ISchedulingDbContext
     DbSet<SchedulingChange> SchedulingChanges { get; }
     DbSet<CalendlyUnmatchedBooking> CalendlyUnmatchedBookings { get; }
     DbSet<CalendlyReconciliationRun> CalendlyReconciliationRuns { get; }
+    DbSet<BookingLink> BookingLinks { get; }
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

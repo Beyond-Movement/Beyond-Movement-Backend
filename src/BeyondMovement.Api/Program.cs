@@ -244,6 +244,7 @@ builder.Services.AddScoped<AttendanceService>();
 builder.Services.AddOptions<CalendlyOptions>()
     .Bind(builder.Configuration.GetSection(CalendlyOptions.SectionName));
 builder.Services.AddScoped<ISchedulingDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+builder.Services.AddScoped<BookingLinkCatalogue>();
 builder.Services.AddScoped<SchedulingService>();
 builder.Services.AddScoped<ObservationRequestService>();
 builder.Services.AddScoped<ObservationRequestReader>();
@@ -553,6 +554,7 @@ app.MapPackageOptionEndpoints();
 app.MapPricingEndpoints();
 app.MapPreferenceEndpoints();
 app.MapSchedulingEndpoints();
+app.MapBookingLinkEndpoints();
 app.MapPurchasedPackageEndpoints();
 app.MapPurchaseEndpoints();
 app.MapFinanceEndpoints();

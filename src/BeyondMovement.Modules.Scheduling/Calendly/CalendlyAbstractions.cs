@@ -25,6 +25,12 @@ public interface ICalendlyClient
     /// </summary>
     Task<string?> GetMeetingUrlAsync(string eventUri, CancellationToken ct) => Task.FromResult<string?>(null);
     Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct);
+
+    /// <summary>
+    /// Drops any remembered copy of the event types, so the next read asks Calendly afresh: what
+    /// the coach changed in Calendly a moment ago shows at once rather than within minutes.
+    /// </summary>
+    void ForgetEventTypes() { }
     Task<IReadOnlyList<CalendlySlot>> GetAvailableTimesAsync(string eventTypeUri, DateTime fromUtc, DateTime toUtc, CancellationToken ct);
     Task<CalendlyInvitee> CreateInviteeAsync(CreateCalendlyInvitee request, CancellationToken ct);
     Task CancelEventAsync(string eventUri, string? reason, CancellationToken ct);

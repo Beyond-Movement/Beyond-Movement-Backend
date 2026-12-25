@@ -34,7 +34,14 @@ public sealed class CalendlyClient(
     }
 
     public Task<IReadOnlyList<CalendlyEventType>> GetEventTypesAsync(CancellationToken ct) =>
-        CachedAsync("calendly:event-types", EventTypeCacheDuration, () => FetchEventTypesAsync(ct));
+        CachedAsync($"calendly:event-types:{Generation}", EventTypeCacheDuration, () => FetchEventTypesAsync(ct));
+
+    private const string GenerationKey = "calendly:event-types:generation";
+
+    /// <summary>Part of every event-type cache key: moving it on leaves the old entries unreachable, to expire.</summary>
+    private int Generation => cache.TryGetValue(GenerationKey, out int value) ? value : 0;
+
+    public void ForgetEventTypes() => cache.Set(GenerationKey, Generation + 1);
 
     private async Task<IReadOnlyList<CalendlyEventType>> FetchEventTypesAsync(CancellationToken ct)
     {
@@ -44,7 +51,7 @@ public sealed class CalendlyClient(
     }
 
     public Task<CalendlyEventType> GetEventTypeAsync(string eventTypeUri, CancellationToken ct) =>
-        CachedAsync($"calendly:event-type:{eventTypeUri}", EventTypeCacheDuration, () => FetchEventTypeAsync(eventTypeUri, ct));
+        CachedAsync($"calendly:event-type:{Generation}:{eventTypeUri}", EventTypeCacheDuration, () => FetchEventTypeAsync(eventTypeUri, ct));
 
     private async Task<CalendlyEventType> FetchEventTypeAsync(string eventTypeUri, CancellationToken ct)
     {
