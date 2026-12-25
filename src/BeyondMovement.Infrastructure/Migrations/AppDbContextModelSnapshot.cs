@@ -1642,6 +1642,39 @@ namespace BeyondMovement.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.BookingLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeliveryType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("EventTypeUri")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("ShowInApp")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventTypeUri")
+                        .IsUnique();
+
+                    b.ToTable("BookingLinks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BookingLinks_DeliveryType", "\"DeliveryType\" IN ('Online', 'FaceToFace')");
+                        });
+                });
+
             modelBuilder.Entity("BeyondMovement.Modules.Scheduling.Domain.BookingOperation", b =>
                 {
                     b.Property<Guid>("Id")

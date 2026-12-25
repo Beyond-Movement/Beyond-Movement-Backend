@@ -294,3 +294,16 @@ public sealed class FollowUpRequestConfiguration : IEntityTypeConfiguration<Foll
         b.HasIndex(x => new { x.AthleteProfileId, x.RequestedStartUtc });
     }
 }
+
+public sealed class BookingLinkConfiguration : IEntityTypeConfiguration<BookingLink>
+{
+    public void Configure(EntityTypeBuilder<BookingLink> b)
+    {
+        b.ToTable("BookingLinks", t => t.HasCheckConstraint("CK_BookingLinks_DeliveryType",
+            "\"DeliveryType\" IN ('Online', 'FaceToFace')"));
+        b.HasKey(x => x.Id);
+        b.Property(x => x.EventTypeUri).HasMaxLength(500).IsRequired();
+        b.Property(x => x.DeliveryType).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.HasIndex(x => x.EventTypeUri).IsUnique();
+    }
+}

@@ -371,8 +371,11 @@ public static class SchedulingEndpoints
     }
 
     private static async Task<IResult> RefreshScheduling(
-        ICalendlyReconciler reconciler, HttpContext http, CancellationToken ct)
+        ICalendlyReconciler reconciler, ICalendlyClient calendly, HttpContext http, CancellationToken ct)
     {
+        // Sync means "show me Calendly as it is now", links included: what she just changed
+        // there should not wait out the few minutes the event types are remembered for.
+        calendly.ForgetEventTypes();
         try
         {
             var summary = await reconciler.ReconcileNowAsync(ct);

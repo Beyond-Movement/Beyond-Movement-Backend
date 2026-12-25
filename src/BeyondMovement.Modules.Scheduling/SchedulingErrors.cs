@@ -27,6 +27,8 @@ public static class SchedulingErrors
         $"Use a future UTC range of at most {MaxAvailabilityDays} days.", 400);
     public static readonly Error CalendlyUnavailable = new("CALENDLY_UNAVAILABLE", "Scheduling is temporarily unavailable.", 503);
     public static readonly Error EventTypeInvalid = new("EVENT_TYPE_INVALID", "This session type is unavailable.", 404);
+    public static readonly Error DeliveryTypeInvalid = new("DELIVERY_TYPE_INVALID",
+        "Choose whether this link is for online or face-to-face sessions.", 400);
     /// <summary>
     /// Without a confirmed package an athlete may hold one booking, so a new athlete can start
     /// while payment is being confirmed. More waits for the payment.
