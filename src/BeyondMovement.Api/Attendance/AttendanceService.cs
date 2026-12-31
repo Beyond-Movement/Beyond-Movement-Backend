@@ -88,8 +88,10 @@ public sealed class AttendanceService(
         // observation the choice the Admin recorded when creating it (BR-07). A no-show is the
         // coach's explicit decision for this one session; endpoint validation guarantees it is
         // present. Two different deductSession fields, deliberately: one decided then, one now.
+        // Both go through the session's own rule, so a follow-up call, which is free, takes
+        // nothing even if the coach is asked about a no-show and says to deduct.
         var consumed = outcome == AttendanceOutcome.NoShow
-            ? deductSession == true ? 1 : 0
+            ? session.ConsumptionFor(SessionStatus.NoShow, noShowDeducts: deductSession == true)
             : session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false);
 
         // The package is only fetched when something is actually going to be taken off it. A
@@ -229,7 +231,9 @@ public sealed class AttendanceService(
             // Not resolved yet, or resolved without consuming. Only the first has a position to
             // predict; a non-deducting observation never takes one, and saying "Session 7 of 12" about
             // it would be wrong in a way nobody would catch.
+            // A follow-up call never takes one either, so it is never "Session 1 out of 4".
             number = session.Status == SessionStatus.Scheduled && package.RemainingSessions > 0
+                && session.ConsumptionFor(SessionStatus.Attended, noShowDeducts: false) > 0
                 ? package.UsedSessions + 1
                 : null;
         }
