@@ -7,6 +7,17 @@ To regenerate: run the API, fetch `GET /openapi/v1.json`, and convert it to YAML
 
 ---
 
+## 2026-12-31: A follow-up call is free everywhere
+
+**Behaviour only.** No request or response shape changes.
+
+- `GET /sessions/{id}/package-progress` for a scheduled `FollowUpCall` (or an observation set not
+  to deduct) now has `sessionNumber: null`; it used to predict "used + 1".
+- `POST /sessions/{id}/attend` with `NoShow` on a `FollowUpCall` consumes nothing even when
+  `deductSession` is `true` (still required, and ignored for these).
+- The Admin dashboard statistics no longer count attended follow-up calls in
+  `attendedSessions` / `totalMinutes`, so the total equals online + face-to-face + observation.
+
 ## 2026-12-25: The coach's Booking links
 
 **Additive.** Two new endpoints; nothing existing changes shape.
