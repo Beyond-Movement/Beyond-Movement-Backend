@@ -71,9 +71,12 @@ public sealed class AdminDashboardReader(AppDbContext db, IClock clock, ReportEx
         CancellationToken ct)
     {
         // Imported history (before the app) is not the coach's work in this period, and test
-        // accounts are not her work at all.
+        // accounts are not her work at all. A parent's follow-up call is not a coaching session:
+        // it is free, uses no package and has no category here, so counting it made the total
+        // larger than its parts.
         var query = exclusions.Sessions(db.Sessions.AsNoTracking())
-            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported);
+            .Where(x => x.CoachId == coachId && x.Status == SessionStatus.Attended && !x.Imported
+                && x.DeliveryType != DeliveryType.FollowUpCall);
 
         // ScheduledStartUtc, not AttendedAtUtc: a session belongs to the period it happened in,
         // not to whenever the coach got around to marking it. Half-open, so a session exactly on
